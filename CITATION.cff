@@ -83,7 +83,7 @@ abstract: >-
   The method and its application to the Ariel Mission Candidate Sample are described
   in G. Galletta et al. (2026), "PHOTO-CAT - Photometric Contamination Analyzer Tool:
   A High-Performance Framework for Photometric Contamination Assessment",
-  arXiv:2611.27677 (accepted for publication). Although developed
+  RAS Techniques and Instruments, doi:10.1093/rasti/rzag101. Although developed
   for the Mauve satellite, PHOTO-CAT is mission-agnostic and readily applicable to
   TESS, PLATO, Ariel and other wide-field surveys.
 preferred-citation:
@@ -109,11 +109,12 @@ preferred-citation:
     - family-names: "Micela"
       given-names: "Giuseppina"
   year: 2026
-  journal: "arXiv e-prints"
+  journal: "RAS Techniques and Instruments"
+  doi: "10.1093/rasti/rzag101"
   identifiers:
     - type: other
       value: "arXiv:2611.27677"
-  url: "https://arxiv.org/abs/2611.27677"
+  url: "https://doi.org/10.1093/rasti/rzag101"
 keywords:
   - astronomy
   - photometry
