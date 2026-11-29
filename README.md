@@ -16,6 +16,7 @@ PHOTO-CAT builds a neighbour index from an astronomical catalogue and screens se
 
 [Download and usage](docs/Download-and-usage.md) · [Reproduce paper results](docs/REPRODUCE_PAPER_RESULT.md) · [Command line](docs/Command-line.md) · [Input data](docs/Input-data.md) · [Troubleshooting](docs/Troubleshooting.md)
 
+[![RASTI](https://img.shields.io/badge/RASTI-10.1093%2Frasti%2Frzag101-blue)](https://doi.org/10.1093/rasti/rzag101)
 [![arXiv](https://img.shields.io/badge/arXiv-2611.27677-b31b1b.svg)](https://arxiv.org/abs/2611.27677)
 [![PyPI](https://img.shields.io/pypi/v/photo-cat)](https://pypi.org/project/photo-cat/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22210912.svg)](https://doi.org/10.5281/zenodo.22210912)
@@ -217,15 +218,16 @@ Please include the following citation and acknowledgement in any published mater
 
 Citation:
 
-`Galletta, G., Favata, F., Bradley, L., et al. 2026, PHOTO-CAT - Photometric Contamination Analyzer Tool: A High-Performance Framework for Photometric Contamination Assessment, arXiv:2611.27677`
+`Galletta, G., Favata, F., Bradley, L., et al. 2026, PHOTO-CAT - Photometric Contamination Analyzer Tool: A High-Performance Framework for Photometric Contamination Assessment, RAS Techniques and Instruments, rzag101, doi:10.1093/rasti/rzag101`
 
 ```bibtex
-@ARTICLE{2026arXiv261127677G,
+@ARTICLE{2026RASTI.rzag101G,
        author = {{Galletta}, G. and {Favata}, F. and {Bradley}, L. and {Saba}, A. and {Grant}, R. and {McLaren}, J. and {Harvey}, S. and {Tessenyi}, M. and {Micela}, G.},
         title = "{PHOTO-CAT - Photometric Contamination Analyzer Tool: A High-Performance Framework for Photometric Contamination Assessment}",
-      journal = {arXiv e-prints},
+      journal = {RAS Techniques and Instruments},
          year = 2026,
-          eid = {arXiv:2611.27677},
+          eid = {rzag101},
+          doi = {10.1093/rasti/rzag101},
 archivePrefix = {arXiv},
        eprint = {2611.27677},
  primaryClass = {astro-ph.IM}
@@ -234,9 +236,9 @@ archivePrefix = {arXiv},
 
 Acknowledgement:
 
-`This research made use of PHOTO-CAT, a Python package for catalogue-level photometric contamination risk assessment and target screening (Galletta et al. 2026, arXiv:2611.27677), developed with the support of Blue Skies Space Ltd. (www.bssl.space).`
+`This research made use of PHOTO-CAT, a Python package for catalogue-level photometric contamination risk assessment and target screening (Galletta et al. 2026, RASTI, doi:10.1093/rasti/rzag101), developed with the support of Blue Skies Space Ltd. (www.bssl.space).`
 
-The article has been accepted for publication; this reference will be updated with the journal DOI once it is published ([arXiv:2611.27677](https://arxiv.org/abs/2611.27677)).
+Published in RAS Techniques and Instruments ([doi:10.1093/rasti/rzag101](https://doi.org/10.1093/rasti/rzag101)); preprint available as [arXiv:2611.27677](https://arxiv.org/abs/2611.27677).
 
 ## Acknowledgements
 
