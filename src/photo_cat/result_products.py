@@ -593,7 +593,9 @@ def write_matplotlib_plot(rows: list[dict[str, Any]], kind: str, output_path: st
             ra_values.append(ra)
             dec_values.append(dec)
             point_colours.append(SKY_MAP_CLASSES[index][1])
-        ax.scatter(ra_values, dec_values, s=2, c=point_colours, linewidths=0)
+        # Tiny points keep an all-sky map of millions of targets readable; a single field needs bigger ones.
+        marker_area = max(2.0, min(30.0, 4000.0 / max(len(ra_values), 1)))
+        ax.scatter(ra_values, dec_values, s=marker_area, c=point_colours, linewidths=0)
         ax.set_xlabel("RA [deg]")
         ax.set_ylabel("Dec [deg]")
         ax.set_title("Sky map of stellar contamination")

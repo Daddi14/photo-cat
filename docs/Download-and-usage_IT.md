@@ -4,7 +4,7 @@
 
 PHOTO-CAT è distribuito come cartella di progetto con launcher per piattaforma. Gli utenti normali dovrebbero partire dalla cartella principale e non devono aprire manualmente `src/` o `scripts/`.
 
-Per rigenerare il catalogo Gaia, eseguire la pipeline e creare i grafici coordinati dei risultati del paper, segui [Riprodurre i risultati del paper](REPRODUCE_PAPER_RESULT_IT.md).
+Per una prima run con gli screenshot, segui la [Guida passo per passo](Step-by-step-guide_IT.md). Per rigenerare il catalogo Gaia, eseguire la pipeline e creare i grafici coordinati dei risultati del paper, segui [Riprodurre i risultati del paper](REPRODUCE_PAPER_RESULT_IT.md).
 
 ## Avvio rapido
 

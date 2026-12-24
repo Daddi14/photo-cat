@@ -1,20 +1,15 @@
 <div align="center">
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/photo-cat-logo-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/photo-cat-logo-light.png">
-    <img src="assets/photo-cat-logo-colored.png" alt="Logo PHOTO-CAT" width="200">
-  </picture>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Daddi14/photo-cat/main/assets/photo-cat-logo-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Daddi14/photo-cat/main/assets/photo-cat-logo-light.png">
+  <img src="https://raw.githubusercontent.com/Daddi14/photo-cat/main/assets/photo-cat-logo-colored.png" alt="PHOTO-CAT logo" width="180">
+</picture>
 
-[English](README.md) · [Italiano](README_IT.md)
+### Photometric Contamination Analyzer Tool
 
-**Photometric Contamination Analyzer Tool**
-
-PHOTO-CAT builds a neighbour index from an astronomical catalogue and screens selected photometric targets for nearby-source contamination risk.
-
-[Download and usage](docs/Download-and-usage.md) · [Reproduce paper results](docs/REPRODUCE_PAPER_RESULT.md) · [Command line](docs/Command-line.md) · [Input data](docs/Input-data.md) · [Troubleshooting](docs/Troubleshooting.md)
+Find out which of your photometric targets share their aperture with other stars,<br>
+from a Gaia catalogue to publication-ready figures, on your own computer.
 
 [![RASTI](https://img.shields.io/badge/RASTI-10.1093%2Frasti%2Frzag101-blue)](https://doi.org/10.1093/rasti/rzag101)
 [![arXiv](https://img.shields.io/badge/arXiv-2611.27677-b31b1b.svg)](https://arxiv.org/abs/2611.27677)
@@ -23,199 +18,128 @@ PHOTO-CAT builds a neighbour index from an astronomical catalogue and screens se
 [![CI](https://github.com/Daddi14/photo-cat/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Daddi14/photo-cat/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10--3.13-blue)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Runtime](https://img.shields.io/badge/runtime-project--local-green)
-![Interface](https://img.shields.io/badge/interface-GUI%20%2B%20CLI-informational)
+
+**[Step-by-step guide](docs/Step-by-step-guide.md)** · [Download](https://github.com/Daddi14/photo-cat/releases/latest) · [Documentation](#documentation) · [Reproduce the paper](docs/REPRODUCE_PAPER_RESULT.md) · [Cite](#citation) · [Italiano](README_IT.md)
 
 </div>
 
----
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Daddi14/photo-cat/main/docs/images/paper-sky-map.png" alt="All-sky map of the Gaia DR3 stars with G ≤ 12, coloured by number of contaminants" width="860">
+  <br>
+  <sub>Every Gaia DR3 star with G ≤ 12, coloured by the number of contaminants inside a 47″ aperture (Galletta et al. 2026).</sub>
+</p>
 
-## Overview
+## What it does
 
-PHOTO-CAT is a local Python tool for catalogue-level photometric contamination risk assessment and target screening.
+PHOTO-CAT checks each target against a catalogue of possible contaminants and reports which neighbours fall inside the aperture and how much flux they add.
 
-It can build a neighbour index from a source catalogue, query selected targets, and write a JSON summary containing catalogue/aperture-based contamination metrics and neighbouring sources that match the configured field-of-view and magnitude limits.
+1. **Build** a neighbour index from your catalogue, once.
+2. **Query** any list of targets against it.
+3. **Read** the results: summaries, accept/review/reject screening, tables, reports, and publication figures.
 
-The current 5.1.0 model is intentionally scoped: it uses catalogue magnitudes, a circular aperture, and an optional 2D circular Gaussian PSF that weights each source by the fraction of its flux falling inside the aperture. An influence radius equal to the aperture radius plus the PSF extent includes the flux spilled into the aperture by nearby sources centred outside it. An optional band conversion can estimate contamination in another band using a blackbody, a local interpolated PHOENIX/BT-Settl SED normalized on Gaia G, or a published Gaia empirical transformation within its calibrated range. Optional proper motions move targets and neighbours from each catalogue row's epoch to the observation epoch along straight-line space motion. It does not perform spatially varying/asymmetric PSF convolution, detector-pixel modelling, or scattered-light modelling. Treat PHOTO-CAT output as a screening/risk metric unless calibrated mission inputs support the selected models.
+| | |
+|---|---|
+| **Contamination model** | Circular aperture, magnitude-contrast cut, top-hat or 2D Gaussian PSF weighting. |
+| **Other bands** | Convert the flux into another band with a blackbody, PHOENIX/BT-Settl spectra, or published Gaia relations. |
+| **Proper motions** | Move targets and neighbours to the observation epoch, with one epoch per run or per target. |
+| **Scale** | Built for all-sky catalogues: the paper indexes every Gaia DR3 star to G = 17. |
+| **Interface** | Graphical interface and command line, in English and Italian. Every setting has a tooltip and a command-line option. |
+| **Reproducibility** | Versioned index manifests, metadata with checksums, catalogue provenance, and reproducible product bundles. |
+| **Extras** | Bright-star catalogue merging, validation against reference tables, and runtime benchmarks. |
 
-PHOTO-CAT is designed for reproducible local use. It includes beginner-friendly launchers, a graphical configuration window, automatic dependency setup, project-local runtime handling so user/system Python installations are not modified, versioned index manifests, and query metadata sidecars that record the package version, query settings, index manifest, and model scope. The index format is safe by construction: it stores only non-object NumPy arrays and never loads executable pickle payloads.
+## Quick start
 
-## Download and get started
+**With the launchers** (no Python knowledge needed)
 
-1. Download the latest release archive.
-2. Extract the archive.
-3. Run the starter for your operating system:
-   - Windows: double-click `START_WINDOWS.bat`
-   - macOS/Linux: open Terminal in the folder and run `sh START_UNIX.sh`
-4. Select your catalogue CSV in the graphical configurator.
-5. Check the detected column names.
-6. Click `Save and run pipeline`.
+1. Download the latest [release ZIP](https://github.com/Daddi14/photo-cat/releases/latest) and extract it.
+2. Run `START_WINDOWS.bat` on Windows, or `sh START_UNIX.sh` in a terminal on macOS/Linux.
+3. Choose your catalogue CSV, check the column names, and click **Save and run pipeline**.
 
-See [Download and usage](docs/Download-and-usage.md) for a fuller walkthrough.
+The launchers install everything inside the project folder and never modify your system Python ([details](docs/Runtime-and-Python.md)).
 
-## Features
+**With pip** (Python 3.10–3.13)
 
-- Build a neighbour index from a photometric catalogue.
-- Screen selected targets for nearby catalogue sources that may contaminate a circular aperture.
-- Report both selected-contaminant flux and all-neighbour-in-radius flux metrics.
-- Optionally compare catalogue-level flux metrics across stored magnitude bands.
-- Convert catalogue flux into another band before computing contamination: a blackbody colour-to-band conversion, local PHOENIX/BT-Settl synthetic photometry in Teff/logg/[M/H], a published Gaia empirical transformation, or `auto` to use the relation where calibrated and blackbody elsewhere.
-- Use a top-hat or 2D circular Gaussian PSF contamination screening model.
-- Optionally move targets and neighbours to the observation epoch with catalogue proper motions, one epoch per query or per target, including catalogues merged from releases with different epochs.
-- Summarize result JSON files into text, JSON, or CSV statistics.
-- Generate dependency-free SVG plots and HTML/Markdown reports from query results.
-- Generate publication-ready contaminant-count and separation distributions
-  plus a colourblind-safe sky map whose classes also differ in lightness.
-- Export target-result tables to CSV or Parquet for notebooks and external tools.
-- Capture catalogue provenance JSON with checksums, row counts, column stats, and optional ADQL checksums.
-- Generate reproducible product bundles with summaries, plots, reports, and checksums.
-- Merge supplemental bright-star catalogues before building an index.
-- Rank targets into explicit accept/review/reject screening decisions.
-- Validate predicted contamination against user-supplied mission/reference tables.
-- Run benchmark captures for reproducible runtime and memory-allocation notes.
-- Render benchmark captures as shareable Markdown or CSV tables.
-- Configure runs through a graphical interface.
-- Switch the GUI, command help, console messages, warnings, and expected errors between English and Italian.
-- Read beginner-oriented tooltips on every GUI setting, value, section, and action; astronomy terms include practical explanations.
-- Keep scientific plot labels in English in either interface language so exported figures remain publication-ready and consistent.
-- Run the same workflow from a command-line interface for automation and remote systems, with direct overrides for every config value.
-- Use either a targets CSV or a manual list of source IDs.
-- Validate input files, column names, output folders, and index paths.
-- Keep dependencies isolated inside the project `.venv` folder.
-- Use a project-local runtime fallback when no suitable Python is available.
-- Detect stale or moved virtual environments and rebuild them safely.
-- Produce readable console output and user-facing error messages.
+```bash
+python -m pip install photo-cat
+photo-cat configure                  # open the graphical interface
+photo-cat run --config config.yaml   # or run the pipeline directly
+```
 
-## Files
+> **New to PHOTO-CAT?** The **[step-by-step guide](docs/Step-by-step-guide.md)** runs a real Gaia field with screenshots, in about ten minutes.
 
-This distribution includes the following main files and folders:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Daddi14/photo-cat/main/docs/images/gui-files-dark.png">
+    <img src="https://raw.githubusercontent.com/Daddi14/photo-cat/main/docs/images/gui-files.png" alt="PHOTO-CAT graphical interface, Files and columns section" width="760">
+  </picture>
+</p>
 
-- `README.md`, the file you are currently reading.
-- `README_IT.md`, the Italian README.
-- `START_WINDOWS.bat`, the main Windows launcher.
-- `START_UNIX.sh`, the main macOS/Linux launcher.
-- `config.yaml`, the runtime configuration file managed by the GUI.
-- `data/`, example CSV files for quick testing.
-- `docs/`, user and maintainer documentation.
-- `tests/`, automated tests for configuration loading and the sample pipeline.
-- `.github/workflows/`, continuous integration and package publishing workflows.
-- `scripts/`, platform launcher helpers.
-- `src/`, the PHOTO-CAT Python source code.
-- `LICENSE`, the full GPL-3.0 license text.
-- `REUSE.toml`, SPDX/REUSE licensing metadata.
-- `CITATION.cff`, machine-readable citation metadata.
-- `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, and `SECURITY.md`, repository community and maintenance files.
+## Input
 
-Runtime folders such as `.venv/`, `.runtime/`, logs, and output files are generated locally and should not be committed.
+A catalogue CSV, and the targets as a CSV of source IDs or a list typed in the interface.
 
-## Input data
+| Catalogue column | Default name | |
+|---|---|---|
+| Source ID | `source_id` | required |
+| Right ascension and declination, degrees | `ra`, `dec` | required |
+| Magnitude | `phot_g_mean_mag` | required |
+| Extra bands, stellar parameters, proper motions | for example `phot_bp_mean_mag`, `teff_gspphot`, `pmra` | optional |
 
-PHOTO-CAT expects CSV input files.
+Column names must match the CSV header exactly; change them in the interface if yours differ. Files must be comma-separated, use a dot as the decimal separator, and be saved as UTF-8. See [Input data](docs/Input-data.md) and [every column key you can declare](docs/Configuration.md#every-column-key-you-can-declare).
 
-The default catalogue columns follow common Gaia-style names:
+## Model scope
 
-- `source_id`
-- `ra`
-- `dec`
-- `phot_g_mean_mag`
+The current 5.1.0 model estimates contamination from **catalogue magnitudes** inside a **circular aperture**.
 
-Column names are case-sensitive and must match the CSV header exactly. If your files use different names, change them in the graphical configurator before running the pipeline.
+- **Included:** neighbours that pass the magnitude-contrast cut; optional Gaussian PSF weighting, which also counts the flux spilled in by sources centred outside the aperture; optional conversion into another band; optional proper motions to the observation epoch.
+- **Not included:** spatially varying or asymmetric PSFs, detector pixels, scattered light, and parallax.
 
-See [Input data](docs/Input-data.md) for details.
+Treat the output as a screening and risk metric unless calibrated mission inputs support the selected models.
 
 ## Output
 
-PHOTO-CAT writes generated index files and query results to the configured output directory.
-
-The query stage produces a JSON file containing one result entry per processed target. Each entry includes the target data, catalogue/aperture contamination metrics, and the list of qualifying neighbouring sources. A metadata sidecar is also written under `output/metadata/` to support reproducibility.
-
-Result files can be post-processed with:
+Each query writes one JSON file with the contamination metrics and the contaminant list of every target, plus a metadata file for reproducibility. The **Results** section of the interface, or the command line, turns it into products:
 
 ```bash
-photo-cat summarize output/index/results/result.json
-photo-cat export output/index/results/result.json --format csv --output output/result.csv
-photo-cat plot output/index/results/result.json --kind contaminant-counts
-photo-cat publication-plots output/index/results/result.json --aperture-arcsec 47 --output-dir output/publication_plots
-photo-cat provenance data/catalog.csv --adql-file examples/reproducibility/gaia_dr3_g17_selection.adql --output output/catalog_provenance.json
-photo-cat report output/index/results/result.json --format html
-photo-cat benchmark --config config.yaml --output output/benchmark.json
-photo-cat benchmark-table output/benchmark.json --output output/benchmark_table.md
-photo-cat reproduce --result-json output/index/results/result.json --output-dir output/reproduction
-photo-cat merge-bright-stars data/gaia.csv data/bright.csv --output data/merged_catalog.csv
-photo-cat screen output/index/results/result.json --output output/screening.csv
-photo-cat validate-results output/index/results/result.json data/reference.csv --output output/validation.json
+photo-cat summarize data/output/results/<result>.json
+photo-cat screen    data/output/results/<result>.json --output screening.csv
+photo-cat report    data/output/results/<result>.json --format html
+photo-cat publication-plots data/output/results/<result>.json --aperture-arcsec 47 --output-dir plots
 ```
 
-See [Pipeline and output](docs/Pipeline-and-output.md) for details.
-
-## Runtime and Python handling
-
-PHOTO-CAT uses Python locally and avoids modifying the user’s system Python installation.
-
-The launchers use an existing Python only when it is supported and passes the required checks. Supported versions are Python 3.10 through 3.13.
-
-If no suitable Python is available, PHOTO-CAT uses a private runtime under `.runtime/` and installs project dependencies only into `.venv/`.
-
-PHOTO-CAT does not permanently modify `PATH`, upgrade user Python, uninstall user Python, or install packages into the user’s system Python.
-
-See [Runtime and Python](docs/Runtime-and-Python.md) for details.
-
-## Command-line usage
-
-After installing the package, the unified CLI is available as `photo-cat`.
-
-Common commands:
-
-```bash
-photo-cat configure
-photo-cat run --config config.yaml
-photo-cat run --config config.yaml --input-catalog data/catalog.csv --ra-column RAJ2000 --dec-column DEJ2000 --mag-column Gmag --field-of-view-arcsec 60 --delta-mag 4
-photo-cat build-index --config config.yaml --input-catalog data/catalog.csv --out-dir output/index
-photo-cat query --config config.yaml --index-dir output/index --targets-input data/targets.csv --field-of-view-arcsec 47 --delta-mag 5
-photo-cat query --config config.yaml --aperture-radius-arcsec 47 --contamination-model-mode gaussian_psf --gaussian-fwhm-arcsec 20 --influence-sigma 3
-photo-cat doctor
-```
-
-The root launchers remain the recommended entry point for non-technical local users. The CLI is intended for automation, remote machines, and reproducible workflows. It supports direct runtime overrides for every value in `config.yaml`; see [Command-line usage](docs/Command-line.md). The doctor command supports both package-install checks and project-folder checks. Use `photo-cat doctor --format json` for machine-readable automation diagnostics.
+See [Pipeline and output](docs/Pipeline-and-output.md) and [Command-line usage](docs/Command-line.md).
 
 ## Documentation
 
-User documentation:
+| Using PHOTO-CAT | Maintaining PHOTO-CAT |
+|---|---|
+| [Step-by-step guide](docs/Step-by-step-guide.md) | [Publishing PHOTO-CAT](docs/PUBLISHING.md) |
+| [Download and usage](docs/Download-and-usage.md) | [Architecture and testing boundaries](docs/Architecture.md) |
+| [Input data](docs/Input-data.md) | [Public contracts](docs/Public-Contracts.md) |
+| [Configuration](docs/Configuration.md) | [Development workflow](docs/Development.md) |
+| [Pipeline and output](docs/Pipeline-and-output.md) | [Contributing](CONTRIBUTING.md) |
+| [Command-line usage](docs/Command-line.md) | [Changelog](CHANGELOG.md) |
+| [Runtime and Python](docs/Runtime-and-Python.md) | |
+| [Troubleshooting](docs/Troubleshooting.md) | |
+| [Reproduce the paper results](docs/REPRODUCE_PAPER_RESULT.md) | |
 
-- [Download and usage](docs/Download-and-usage.md)
-- [Input data](docs/Input-data.md)
-- [Configuration](docs/Configuration.md)
-- [Pipeline and output](docs/Pipeline-and-output.md)
-- [Runtime and Python](docs/Runtime-and-Python.md)
-- [Troubleshooting](docs/Troubleshooting.md)
+<details>
+<summary>What is in the release folder</summary>
 
-Maintainer documentation:
+- `START_WINDOWS.bat`, `START_UNIX.sh`: launchers.
+- `config.yaml`: the configuration, managed by the interface.
+- `data/`: small example CSV files.
+- `docs/`: user and maintainer documentation.
+- `src/`: the PHOTO-CAT source code; `scripts/`: launcher helpers; `tests/`: automated tests.
+- `LICENSE`, `CITATION.cff`, `REUSE.toml`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`.
 
-- [Publishing PHOTO-CAT](docs/PUBLISHING.md)
-- [Architecture and testing boundaries](docs/Architecture.md)
-- [Public contracts](docs/Public-Contracts.md)
-- [Development workflow](docs/Development.md)
-- [Contributing](CONTRIBUTING.md)
+The folders `.venv/`, `.runtime/`, logs, and outputs are created locally and should not be committed.
 
-## Troubleshooting
-
-For common startup, dependency, Tkinter, CSV, and virtual environment issues, see [Troubleshooting](docs/Troubleshooting.md).
-
-## Reproduce the paper results
-
-PHOTO-CAT includes a beginner-oriented workflow for recreating the coordinated paper-result products from Gaia DR3 data:
-
-1. download the G=17 Gaia catalogue used to search for neighbouring contaminants;
-2. download a separate G=12 Gaia target sample;
-3. configure and run the build/query pipeline;
-4. generate the contaminant-count, separation, and sky-map products from **Publication plots**;
-5. preserve the queries, configuration, metadata, manifests, and checksums needed for reproducibility.
-
-Follow the complete step-by-step guide: **[Reproduce the paper results](docs/REPRODUCE_PAPER_RESULT.md)**.
+</details>
 
 ## Citation
 
-Please include the following citation and acknowledgement in any published material that makes use of PHOTO-CAT.
+If you use PHOTO-CAT in published work, please cite the paper and include the acknowledgement below.
 
 Citation:
 
@@ -240,6 +164,8 @@ Acknowledgement:
 `This research made use of PHOTO-CAT, a Python package for catalogue-level photometric contamination risk assessment and target screening (Galletta et al. 2026, RASTI, doi:10.1093/rasti/rzag101), developed with the support of Blue Skies Space Ltd. (www.bssl.space).`
 
 Published in RAS Techniques and Instruments ([doi:10.1093/rasti/rzag101](https://doi.org/10.1093/rasti/rzag101)); preprint available as [arXiv:2611.27677](https://arxiv.org/abs/2611.27677).
+
+Optionally, to record the exact software version you used, also cite its Zenodo archive: [doi:10.5281/zenodo.22210912](https://doi.org/10.5281/zenodo.22210912) leads to the latest version, and each release has its own DOI listed there.
 
 ## Acknowledgements
 
