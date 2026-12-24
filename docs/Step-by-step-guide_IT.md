@@ -113,10 +113,10 @@ Premi **Salva e avvia la pipeline**. Si apre una console che costruisce l'indice
 ```text
 Fase 1 di 2 - Costruzione dell'indice dei vicini
 Caricate 1317 righe.
-[AVVISO]  9 catalog row(s) lack pmra, pmdec, or ref_epoch; they keep their catalogue position at every observation epoch.
+[AVVISO]  9 righe del catalogo non hanno pmra, pmdec o ref_epoch; mantengono la posizione del catalogo a ogni epoca di osservazione.
 Fase 2 di 2 - Calcolo della contaminazione
 Risultati salvati in: …\data\output\results\m67_targets_FoV47_dmag5_<data>.json
-Targets processed: 47 (with contaminants: 34, without contaminants: 13, unresolved: 0)
+Target elaborati: 47 (con contaminanti: 34, senza contaminanti: 13, non risolti: 0)
 La pipeline PHOTO-CAT è terminata.
 ```
 

@@ -3034,7 +3034,7 @@ class ConfigGui(tk.Tk):
         title_widget.grid(
             row=0, column=0, columnspan=3, sticky="w", pady=(0, 4)
         )
-        command_widget = ttk.Label(parent, text=f"Command: photo-cat {spec['command']}", style="Muted.TLabel")
+        command_widget = ttk.Label(parent, text=f"{tr('Command:')} photo-cat {spec['command']}", style="Muted.TLabel")
         command_widget._photocat_tooltip_key = spec["title"]
         command_widget.grid(
             row=1, column=0, columnspan=3, sticky="w"
