@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -662,6 +663,12 @@ ITALIAN: dict[str, str] = {
     "magnitude column name": "nome della colonna di magnitudine",
     "optional configuration file for environment context": "file di configurazione opzionale per il contesto dell'ambiente",
     "diagnostic output format (default: text)": "formato della diagnostica (predefinito: text)",
+    "Command:": "Comando:",
+    "Loaded %d target(s) for analysis.": "Caricati %d target da analizzare.",
+    "%d catalog row(s) lack pmra, pmdec, or ref_epoch; they keep their catalogue position at every observation epoch.": (
+        "%d righe del catalogo non hanno pmra, pmdec o ref_epoch; mantengono la posizione del catalogo "
+        "a ogni epoca di osservazione."
+    ),
 }
 
 
@@ -720,6 +727,8 @@ ITALIAN_FRAGMENTS: tuple[tuple[str, str], ...] = (
     ("saving index outputs", "salvataggio output dell'indice"),
     ("saving JSON results", "salvataggio risultati JSON"),
     ("processing targets", "elaborazione target"),
+    ("finding sources that move into the targets' radius", "ricerca delle sorgenti che entrano nel raggio dei target"),
+    ("with Dask", "con Dask"),
     ("downloading/installing", "download/installazione di"),
     ("downloading/upgrading", "download/aggiornamento di"),
     ("building/installing", "costruzione/installazione di"),
@@ -737,6 +746,12 @@ ITALIAN_FRAGMENTS: tuple[tuple[str, str], ...] = (
     ("Report saved to:", "Report salvato in:"),
     ("Export saved to:", "Esportazione salvata in:"),
     ("Loading catalog:", "Caricamento catalogo:"),
+    ("Loaded coordinates arrays for", "Caricati gli array delle coordinate per"),
+    ("from index", "dall'indice"),
+    ("Targets processed:", "Target elaborati:"),
+    ("without contaminants:", "senza contaminanti:"),
+    ("with contaminants:", "con contaminanti:"),
+    ("unresolved:", "non risolti:"),
     ("Loaded", "Caricate"),
     ("rows", "righe"),
     ("sources", "sorgenti"),
@@ -1181,9 +1196,25 @@ def tr(text: Any, **values: Any) -> str:
     if ("\n" in source):
         return "\n".join(tr(line) for line in source.splitlines())
     translated = source
-    for english, italian in ITALIAN_FRAGMENTS:
-        translated = translated.replace(english, italian)
+    for pattern, italian in _fragment_patterns():
+        translated = pattern.sub(italian, translated)
     return translated
+
+
+_FRAGMENT_PATTERNS: list[tuple[re.Pattern[str], str]] = []
+
+
+def _fragment_patterns() -> list[tuple[re.Pattern[str], str]]:
+    """Match fragments as whole words, never inside file names, paths, or option names."""
+    # Neighbours that mark a path, file name, or CLI option: "of" must not hit "offsets",
+    # "targets" must not hit "m67_targets.json", "data/targets", or "--targets".
+    if (not _FRAGMENT_PATTERNS):
+        for english, italian in ITALIAN_FRAGMENTS:
+            start = r"(?<![\w/\\.-])" if english[0].isalnum() else ""
+            end = r"(?![\w/\\-]|\.\w)" if english[-1].isalnum() else ""
+            # Escaped so a backslash in the Italian text is never read as a group reference.
+            _FRAGMENT_PATTERNS.append((re.compile(start + re.escape(english) + end), italian.replace("\\", "\\\\")))
+    return _FRAGMENT_PATTERNS
 
 
 def tooltip_for(label: str, widget_kind: str = "control") -> str:

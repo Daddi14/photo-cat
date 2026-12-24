@@ -33,6 +33,15 @@ Releases before 3.0.0 are documented in the
 - The quick sky map (`photo-cat plot --kind sky-map`, PNG or PDF) drew every target
   as a 2-point dot, sized for all-sky samples, so a single field of a few dozen
   targets was barely visible. The markers now grow when there are fewer targets.
+- The Italian console replaced English words inside file names, paths, and option
+  names, so a result saved as `m67_targets_….json` was printed as `m67_target_….json`,
+  and `offsets.npy` as `difsets.npy`. Italian translations now replace whole words
+  only, and log messages are translated before their values are inserted. The saved
+  files were always named correctly.
+- Italian console lines that were still partly in English are now translated: the
+  proper-motion warning, the target and index loading lines, the end-of-run target
+  counts, and two progress labels. The tool panels of the interface also show
+  "Comando:" in Italian.
 
 ## [5.1.0] - 2026-12-24
 

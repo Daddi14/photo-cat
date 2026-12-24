@@ -70,6 +70,30 @@ def test_cli_help_and_expected_errors_are_italian(tmp_path: Path, capsys: pytest
     assert "scelta non valida" in parse_error
 
 
+@pytest.mark.regression
+def test_italian_console_keeps_paths_file_names_and_options_verbatim() -> None:
+    """Italian fragments translate whole words only, never parts of paths, file names, or options."""
+    import logging
+
+    from photo_cat.logger_setup import _ColorFormatter
+
+    set_language("it")
+    path = r"C:\data\output\results\m67_targets_of_rows_FoV47.json"
+
+    assert tr(f"Results saved to: {path}") == f"Risultati salvati in: {path}"
+    assert tr("Loaded offsets.npy of 3 rows") == "Caricate offsets.npy di 3 righe"
+    assert tr("Index saved to: data/targets/Steps") == "Indice salvato in: data/targets/Steps"
+    assert tr("Use --targets with targets.csv for 12 targets.") == "Use --targets with targets.csv for 12 target."
+    assert tr("Step 2 of 5") == "Fase 2 di 5"
+    assert tr("No targets") == "Nessun target"
+
+    formatter = _ColorFormatter()
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "Loaded %d target(s) for analysis.", (47,), None)
+    assert formatter.format(record).endswith("Caricati 47 target da analizzare.")
+    record = logging.LogRecord("t", logging.INFO, __file__, 1, "Index saved to: %s", (path,), None)
+    assert formatter.format(record).endswith(path)
+
+
 @pytest.mark.unit
 def test_summary_text_follows_interface_language() -> None:
     """Human-readable summaries follow the interface language without changing schemas."""

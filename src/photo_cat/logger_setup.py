@@ -80,16 +80,24 @@ class _ColorFormatter(logging.Formatter):
     YELLOW = "\033[33m"
     RED = "\033[31m"
 
-    def format(self, record: logging.LogRecord) -> str:
-        message = record.getMessage()
+    @staticmethod
+    def _without_error_prefix(message: str) -> str:
         if (message.startswith("ERROR:\n")):
-            message = message[len("ERROR:\n"):]
-        elif (message.startswith("ERROR: ")):
-            message = message[len("ERROR: "):]
-        elif (message == "ERROR:"):
-            message = ""
+            return message[len("ERROR:\n"):]
+        if (message.startswith("ERROR: ")):
+            return message[len("ERROR: "):]
+        return "" if message == "ERROR:" else message
 
-        message = tr(message)
+    def format(self, record: logging.LogRecord) -> str:
+        message = None
+        if (record.args and isinstance(record.msg, str)):
+            # Translate the template before the values go in, so paths and names stay verbatim.
+            try:
+                message = tr(self._without_error_prefix(record.msg)) % record.args
+            except (TypeError, ValueError, KeyError):
+                message = None
+        if (message is None):
+            message = tr(self._without_error_prefix(record.getMessage()))
 
         save_prefix = tr("Results saved to:") + " "
         if (message.startswith(save_prefix) and USE_COLOR):
