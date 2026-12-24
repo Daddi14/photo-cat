@@ -54,6 +54,12 @@ The index is stored in a CSR-like layout plus a compact ID mapping:
             * names    : unicode[:] -> the original string IDs for those rows
         Only a tiny subset of the catalog (e.g. ~2000 rows) will be stored here.
 
+    - pmra.npy, pmdec.npy, ref_epoch.npy (optional)
+        float64 arrays, shape (N,): proper motions in mas/yr (pmra includes
+        cos(dec)) and the Julian-year epoch of each catalogue position. Only
+        written when astrometry_columns is configured. Neighbours are always
+        searched at the catalogue positions; queries move them to an epoch.
+
     - index_manifest.json
         Versioned completion metadata tying the index to its catalogue, radius,
         counts, and safe on-disk format.
@@ -116,6 +122,14 @@ from scipy.spatial import cKDTree  # pyright: ignore[reportAttributeAccessIssue]
 from tqdm import tqdm
 from numpy.typing import NDArray
 
+from .astrometry import (
+    ASTROMETRY_ARRAY_FILES,
+    MAX_PROPER_MOTION_MAS_YR,
+    MAX_EPOCH_YEAR,
+    MIN_EPOCH_YEAR,
+    astrometry_manifest,
+    constant_epoch,
+)
 from .index_manifest import (
     INDEX_MANIFEST_FILENAME,
     IndexManifest,
@@ -279,6 +293,7 @@ def load_star_dataframe(
     phot_g_mean_mag_column: str = "phot_g_mean_mag",
     magnitude_columns: dict[str, str] | None = None,
     stellar_parameter_columns: dict[str, str] | None = None,
+    astrometry_columns: dict[str, str] | None = None,
 ) -> pd.DataFrame:
     """
     Load the star catalog from CSV using pandas or Dask, keep only valid rows,
@@ -322,6 +337,13 @@ def load_star_dataframe(
     for column in stellar_parameter_columns.values():
         if (column not in usecolumns):
             usecolumns.append(column)
+    astrometry_columns = astrometry_columns or {}
+    fixed_ref_epoch = constant_epoch(astrometry_columns["ref_epoch"]) if astrometry_columns else None
+    for key, column in astrometry_columns.items():
+        if (key == "ref_epoch" and fixed_ref_epoch is not None):
+            continue
+        if (column not in usecolumns):
+            usecolumns.append(column)
 
     if (any(column == "" for column in usecolumns)):
         raise ValueError("Catalog column names cannot be empty.")
@@ -339,6 +361,8 @@ def load_star_dataframe(
             logger.info(f" - magnitude band {band}: {column}")
     for parameter, column in sorted(stellar_parameter_columns.items()):
         logger.info(f" - stellar parameter {parameter}: {column}")
+    for key, column in astrometry_columns.items():
+        logger.info(f" - proper motion {key}: {column}")
 
     validate_required_columns(input_catalog, usecolumns)
 
@@ -387,6 +411,11 @@ def load_star_dataframe(
     for parameter, source_column in stellar_parameter_columns.items():
         parameter_column = f"parameter_{safe_band_name(parameter)}"
         star_dataframe[parameter_column] = star_dataframe[source_column]
+
+    for key, source_column in astrometry_columns.items():
+        star_dataframe[f"astrometry_{key}"] = (
+            fixed_ref_epoch if (key == "ref_epoch" and fixed_ref_epoch is not None) else star_dataframe[source_column]
+        )
 
     logger.info(f"Loaded {len(star_dataframe)} rows.")
     logger.info("Validating and cleaning catalog rows (this can take a while for very large catalogs)...")
@@ -556,8 +585,55 @@ def load_star_dataframe(
         dtype=np.int64
     )
 
+    if (astrometry_columns):
+        validate_astrometry(final_star_dataframe, astrometry_columns)
+
     logger.info(f"Final catalog contains {len(final_star_dataframe)} valid rows.\n")
     return final_star_dataframe
+
+
+def validate_astrometry(final_star_dataframe: pd.DataFrame, astrometry_columns: dict[str, str]) -> None:
+    """Coerce proper motions to numbers and reject values in the wrong units.
+
+    A missing proper motion or epoch is allowed per row (for example Gaia two-parameter
+    solutions): that source simply keeps its catalogue position at every epoch.
+    """
+    for key in astrometry_columns:
+        column = f"astrometry_{key}"
+        final_star_dataframe[column] = pd.to_numeric(final_star_dataframe[column], errors="coerce").astype(np.float64)
+
+    def examples(mask: pd.Series) -> str:
+        return ", ".join(final_star_dataframe.loc[mask, "source_id"].astype(str).head(8))
+
+    total = np.hypot(final_star_dataframe["astrometry_pmra"], final_star_dataframe["astrometry_pmdec"])
+    too_fast = total > MAX_PROPER_MOTION_MAS_YR
+    if (too_fast.any()):
+        raise ValueError(
+            f"{int(too_fast.sum())} catalog row(s) have a total proper motion above "
+            f"{MAX_PROPER_MOTION_MAS_YR:.0f} mas/yr, faster than any known star. "
+            "Check that the pmra/pmdec columns are in mas/yr. "
+            f"Examples: {examples(too_fast)}"
+        )
+    epochs = final_star_dataframe["astrometry_ref_epoch"]
+    bad_epochs = epochs.notna() & ((epochs < MIN_EPOCH_YEAR) | (epochs > MAX_EPOCH_YEAR))
+    if (bad_epochs.any()):
+        raise ValueError(
+            f"{int(bad_epochs.sum())} catalog row(s) have a reference epoch outside "
+            f"{MIN_EPOCH_YEAR:.0f}-{MAX_EPOCH_YEAR:.0f}. ref_epoch must be a decimal Julian year "
+            f"such as 2016.0, not MJD or JD. Examples: {examples(bad_epochs)}"
+        )
+    static = total.isna() | epochs.isna()
+    if (static.all()):
+        raise ValueError(
+            "No catalog row has a usable proper motion and reference epoch. "
+            "Check that the astrometry_columns pmra, pmdec, and ref_epoch name numeric columns."
+        )
+    if (static.any()):
+        logger.warning(
+            "%d catalog row(s) have no proper motion or reference epoch; they keep their "
+            "catalogue position at every observation epoch.",
+            int(static.sum()),
+        )
 
 
 def safe_band_name(band: str) -> str:
@@ -969,6 +1045,7 @@ def save_final_outputs(
     magnitude_columns: dict[str, str],
     phot_g_mean_mag_column: str,
     stellar_parameter_columns: dict[str, str] | None = None,
+    astrometry_columns: dict[str, str] | None = None,
 ) -> str:
     """
     Finalize temporary files atomically, build compact ID mapping arrays,
@@ -1164,6 +1241,19 @@ def save_final_outputs(
             final_star_dataframe[column_name].to_numpy(dtype=np.float64),
         )
 
+    astrometry = None
+    if (astrometry_columns):
+        arrays = {
+            key: final_star_dataframe[f"astrometry_{key}"].to_numpy(dtype=np.float64)
+            for key in ASTROMETRY_ARRAY_FILES
+        }
+        for key, array_file in ASTROMETRY_ARRAY_FILES.items():
+            atomic_save_npy(Path(out_dir) / array_file, arrays[key])
+        astrometry = astrometry_manifest(astrometry_columns, arrays["pmra"], arrays["pmdec"], arrays["ref_epoch"])
+    else:
+        for array_file in ASTROMETRY_ARRAY_FILES.values():
+            (Path(out_dir) / array_file).unlink(missing_ok=True)
+
     manifest = IndexManifest(
         format_version=2,
         status="complete",
@@ -1175,6 +1265,7 @@ def save_final_outputs(
         calculate_separations=calculate_separations,
         magnitude_bands=magnitude_bands,
         stellar_parameters=stellar_parameters,
+        astrometry=astrometry,
     )
     write_index_manifest(manifest_path, manifest)
     validate_index_structure(index_paths(out_dir), manifest)
@@ -1199,6 +1290,7 @@ def run_build(config_build: BuildConfig) -> int:
         config_build.phot_g_mean_mag_column,
         config_build.magnitude_columns,
         config_build.stellar_parameter_columns,
+        config_build.astrometry_columns,
     )
 
     catalog_digest = sha256_file(config_build.input_catalog)
@@ -1209,6 +1301,7 @@ def run_build(config_build: BuildConfig) -> int:
         columns=config_build.usecolumns,
         magnitude_columns=config_build.magnitude_columns,
         stellar_parameter_columns=config_build.stellar_parameter_columns,
+        astrometry_columns=config_build.astrometry_columns,
     )
     existing_manifest_path = Path(config_build.out_dir) / INDEX_MANIFEST_FILENAME
     if (existing_manifest_path.is_file()):
@@ -1307,6 +1400,7 @@ def run_build(config_build: BuildConfig) -> int:
             magnitude_columns=config_build.magnitude_columns,
             phot_g_mean_mag_column=config_build.phot_g_mean_mag_column,
             stellar_parameter_columns=config_build.stellar_parameter_columns,
+            astrometry_columns=config_build.astrometry_columns,
         )
     Path(checkpoint_path).unlink(missing_ok=True)
 
@@ -1318,6 +1412,8 @@ def run_build(config_build: BuildConfig) -> int:
     logger.info(f" - neighbors_ids.bin: written ({checkpoint_total} total neighbors)")
     if config_build.calculate_separations:
         logger.info(" - neighbors_seps.bin: written")
+    if config_build.astrometry_columns:
+        logger.info(" - pmra.npy, pmdec.npy, ref_epoch.npy: written (proper motions)")
     logger.info(f" - master_catalog.parquet: {master_path}")
     logger.info(" - KDTree: built safely in memory")
     logger.info("Build step finished.")

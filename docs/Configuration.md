@@ -80,6 +80,47 @@ The optional GSP-Spec (`teff_gspspec`, `logg_gspspec`, `mh_gspspec`), best
 GSP-Phot (`teff_gspphot`, `logg_gspphot`, `mh_gspphot`), and FLAME
 (`mass_flame`, `radius_flame`) columns use the same key-to-column syntax.
 
+### Proper motions
+
+Proper motions are optional. Without them every position stays fixed, exactly as
+in earlier versions. With them, a query can move the targets and their neighbours
+from the catalogue epoch to the observation epoch:
+
+```yaml
+build_neighbors_index:
+  io:
+    astrometry_columns:
+      pmra: pmra            # mas/yr, includes cos(dec) as in Gaia
+      pmdec: pmdec          # mas/yr
+      ref_epoch: ref_epoch  # a column, or one Julian year such as 2016.0
+```
+
+The three keys are required together. `ref_epoch` names a column holding each
+row's epoch, which is what a catalogue merged from several releases needs (for
+example Gaia DR3 at 2016.0 beside a bright-star table at 2000.0), or it gives one
+decimal Julian year for the whole catalogue: `2016.0` for Gaia DR3, `2015.5` for
+Gaia DR2. Rows without a proper motion or epoch, such as Gaia two-parameter
+solutions, keep their catalogue position at every epoch. A total proper motion
+above 20000 mas/yr, or an epoch outside 1800-2300 (an MJD or JD typed by mistake),
+stops the build with the offending rows named.
+
+The neighbour index is still searched at the catalogue positions, so one index
+serves every observation epoch.
+
+### Every column key you can declare
+
+The GUI boxes under **Files & columns** and the YAML maps above take one
+`key=catalog_column` line per entry. The **Insert all keys as examples** button
+under each box adds every accepted key as a commented line, pre-filled with the
+Gaia archive column name; remove the `#` in front of the lines your catalogue has
+and correct the column names. Lines starting with `#` are ignored.
+
+| Box / YAML map | Keys |
+|---|---|
+| Magnitude bands / `magnitude_columns` | `gaia_bp`, `gaia_rp` (needed by band conversions), and any output band name read straight from a column, e.g. `tess`, `2mass_j`, `2mass_h`, `2mass_ks` |
+| Stellar parameters / `stellar_parameter_columns` | `teff_gspphot_phoenix`, `logg_gspphot_phoenix`, `mh_gspphot_phoenix`; `teff_gspspec`, `logg_gspspec`, `mh_gspspec`; `teff_gspspec_ann`, `logg_gspspec_ann`, `mh_gspspec_ann`; `teff_gspphot`, `logg_gspphot`, `mh_gspphot`; `mass_flame`, `radius_flame`; `azero_gspphot_phoenix`; `libname_best_gspphot`, `logposterior_gspphot_phoenix`, `mcmcaccept_gspphot_phoenix`; the `_lower`/`_upper` bounds of the three PHOENIX parameters |
+| Proper motions / `astrometry_columns` | `pmra`, `pmdec`, `ref_epoch` (column name or one Julian year) |
+
 ## Query stage
 
 The query stage reads an existing index and processes selected targets.
@@ -125,6 +166,38 @@ Alongside the weights, `gaussian_psf` also reports aperture-integrated metrics
 
 This remains a catalogue-level screening approximation unless the FWHM comes from
 an instrument-specific PSF calibration.
+
+### Observation epoch
+
+With an index built with `astrometry_columns`, set the epoch at which the field is
+observed, as a decimal Julian year:
+
+```yaml
+query_contamination_from_index:
+  io:
+    target_epoch_column: obs_epoch   # optional: one epoch per target in the Targets CSV
+  settings:
+    observation_epoch: 2029.5        # used by every target without its own epoch
+```
+
+A target with an epoch, from its Targets CSV cell or from `observation_epoch`, is
+evaluated with itself and every neighbour moved to that epoch; reported
+coordinates and separations are those at the observation epoch. A target with
+neither keeps the catalogue positions. Asking for an epoch on an index without
+proper motions is an error rather than a silent no-op.
+
+Sources moving into the influence radius from beyond the index build radius are
+found without rebuilding the index: PHOTO-CAT adds every source moving faster than
+the margin left between the build radius and the influence radius plus the
+target's own motion. When that margin is under 30 arcsec, the affected targets are
+searched directly in the catalogue instead, which loads the full coordinate
+arrays. To stay on the low-memory path, build the index with
+`max_radius_arcsec` at least the influence radius plus 30 arcsec plus the largest
+target motion (proper motion times the years between the epochs).
+
+The motion model is straight-line space motion with zero radial velocity. Annual
+parallax, perspective acceleration, and proper-motion uncertainties are not
+modelled.
 
 ### Photometric band conversion
 

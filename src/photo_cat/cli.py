@@ -362,6 +362,13 @@ def add_build_overrides(parser: argparse.ArgumentParser) -> None:
             "teff_gspphot_phoenix=teff_gspphot_phoenix"
         ),
     )
+    build_group.add_argument(
+        "--astrometry-columns",
+        help=(
+            "optional proper-motion map pmra=column,pmdec=column,ref_epoch=column-or-year, "
+            "e.g. pmra=pmra,pmdec=pmdec,ref_epoch=2016.0"
+        ),
+    )
     build_group.add_argument("--use-dask", dest="use_dask", action=argparse.BooleanOptionalAction, default=None, help="enable or disable Dask catalogue loading")
     build_group.add_argument("--calculate-separations", dest="calculate_separations", action=argparse.BooleanOptionalAction, default=None, help="write neighbour separations during index building")
     build_group.add_argument("--max-radius-arcsec", type=float, help="maximum neighbour search radius in arcseconds")
@@ -385,6 +392,15 @@ def add_query_overrides(parser: argparse.ArgumentParser) -> None:
         help="circular extraction/screening aperture radius in arcseconds",
     )
     query_group.add_argument("--delta-mag", type=float, help="maximum contaminant-target magnitude difference")
+    query_group.add_argument(
+        "--observation-epoch",
+        type=float,
+        help="Julian year of the observation, e.g. 2029.5; moves positions with the index proper motions",
+    )
+    query_group.add_argument(
+        "--target-epoch-column",
+        help="optional targets CSV column with one observation epoch per target",
+    )
     query_group.add_argument(
         "--contamination-bands",
         help="comma-separated magnitude bands to compute; use all to query every band stored in the index",

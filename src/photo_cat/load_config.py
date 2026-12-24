@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from .astrometry import ASTROMETRY_KEYS, constant_epoch, parse_epoch
 from .path_policy import (
     require_existing_file,
     resolve_config_file_path,
@@ -46,6 +47,7 @@ class BuildConfig:
     phot_g_mean_mag_column: str
     magnitude_columns: dict[str, str] = field(default_factory=dict)
     stellar_parameter_columns: dict[str, str] = field(default_factory=dict)
+    astrometry_columns: dict[str, str] = field(default_factory=dict)
 
 
 # Full-width-half-maximum to standard-deviation conversion factor, 2 * sqrt(2 * ln 2).
@@ -120,6 +122,13 @@ class QueryConfig:
     contamination_model: ContaminationModelConfig = field(default_factory=ContaminationModelConfig)
     contamination_bands: list[str] = field(default_factory=lambda: ["gaia_g"])
     photometric_conversion: PhotometricConversionConfig | None = None
+    observation_epoch: float | None = None
+    target_epoch_column: str | None = None
+
+    @property
+    def uses_proper_motions(self) -> bool:
+        """Return whether any target can be moved to an observation epoch."""
+        return self.observation_epoch is not None or self.target_epoch_column is not None
 
     @property
     def aperture_radius_arcsec(self) -> float:
@@ -373,6 +382,39 @@ def parse_text_mapping(value: Any, label: str) -> dict[str, str]:
     return parsed
 
 
+def parse_astrometry_columns(value: Any, label: str) -> dict[str, str]:
+    """Parse the optional proper-motion map: pmra, pmdec, and ref_epoch together.
+
+    ``ref_epoch`` names a per-row epoch column, or gives one Julian year (for example
+    2016.0 for Gaia DR3) that applies to the whole catalogue.
+    """
+    columns = parse_text_mapping(value, label)
+    if (not columns):
+        return {}
+    unknown = sorted(set(columns) - set(ASTROMETRY_KEYS))
+    if (unknown):
+        raise ValueError(
+            f"{label} has unknown keys: {', '.join(unknown)}. Allowed keys: {', '.join(ASTROMETRY_KEYS)}."
+        )
+    missing = [key for key in ASTROMETRY_KEYS if key not in columns]
+    if (missing):
+        raise ValueError(
+            f"{label} needs pmra, pmdec, and ref_epoch together; missing: {', '.join(missing)}. "
+            "Set ref_epoch to a column name or to one Julian year such as 2016.0 (Gaia DR3)."
+        )
+    fixed_epoch = constant_epoch(columns["ref_epoch"])
+    if (fixed_epoch is not None):
+        columns["ref_epoch"] = repr(parse_epoch(fixed_epoch, f"{label}.ref_epoch"))
+    return {key: columns[key] for key in ASTROMETRY_KEYS}
+
+
+def parse_optional_epoch(value: Any, label: str) -> float | None:
+    """Parse an optional decimal Julian year; empty means no propagation."""
+    if (value is None or (isinstance(value, str) and value.strip() == "")):
+        return None
+    return parse_epoch(value, label)
+
+
 def normalize_magnitude_columns(
     configured_columns: dict[str, str],
     phot_g_mean_mag_column: str,
@@ -560,6 +602,10 @@ def load_build_config(section_config: dict[str, Any], config_dir: Path) -> Build
         io.get("stellar_parameter_columns", io.get("phoenix_parameter_columns")),
         f"{BUILD_SECTION}.io.stellar_parameter_columns",
     )
+    astrometry_columns = parse_astrometry_columns(
+        io.get("astrometry_columns"),
+        f"{BUILD_SECTION}.io.astrometry_columns",
+    )
     usecolumns = [source_id_column, ra_column, dec_column, phot_g_mean_mag_column]
     validate_columns(usecolumns)
 
@@ -597,6 +643,7 @@ def load_build_config(section_config: dict[str, Any], config_dir: Path) -> Build
         phot_g_mean_mag_column=phot_g_mean_mag_column,
         magnitude_columns=magnitude_columns,
         stellar_parameter_columns=stellar_parameter_columns,
+        astrometry_columns=astrometry_columns,
     )
 
 
@@ -657,6 +704,14 @@ def load_query_config(section_config: dict[str, Any], config_dir: Path) -> Query
         contamination_model=parse_contamination_model(settings),
         contamination_bands=parse_contamination_bands(settings),
         photometric_conversion=parse_photometric_conversion(settings, config_dir),
+        observation_epoch=parse_optional_epoch(
+            settings.get("observation_epoch"),
+            f"{QUERY_SECTION}.settings.observation_epoch",
+        ),
+        target_epoch_column=(
+            None if (io.get("target_epoch_column") in (None, ""))
+            else require_text(io.get("target_epoch_column"), f"{QUERY_SECTION}.io.target_epoch_column")
+        ),
     )
 
 

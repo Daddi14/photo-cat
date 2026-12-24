@@ -416,6 +416,7 @@ Boolean options support positive and negative forms:
 | `build_neighbors_index.io.columns.phot_g_mean_mag` | `--mag-column NAME` |
 | `build_neighbors_index.io.magnitude_columns` | `--magnitude-columns band=column,...` |
 | `build_neighbors_index.io.stellar_parameter_columns` | `--stellar-parameter-columns parameter=column,...` |
+| `build_neighbors_index.io.astrometry_columns` | `--astrometry-columns pmra=column,pmdec=column,ref_epoch=column-or-year` |
 | `build_neighbors_index.settings.use_dask` | `--use-dask` / `--no-use-dask` |
 | `build_neighbors_index.settings.calculate_separations` | `--calculate-separations` / `--no-calculate-separations` |
 | `build_neighbors_index.settings.max_radius_arcsec` | `--max-radius-arcsec VALUE` |
@@ -425,6 +426,8 @@ Boolean options support positive and negative forms:
 | `query_contamination_from_index.io.TARGETS_INPUT` | `--targets-input PATH` or `--no-targets-input` |
 | `query_contamination_from_index.io.targets` | `--targets ID1,ID2,ID3` |
 | `query_contamination_from_index.io.target_source_id_column` | `--target-source-id-column NAME` |
+| `query_contamination_from_index.io.target_epoch_column` | `--target-epoch-column NAME` |
+| `query_contamination_from_index.settings.observation_epoch` | `--observation-epoch YEAR` |
 | `query_contamination_from_index.settings.field_of_view_arcsec` | `--field-of-view-arcsec VALUE` |
 | `query_contamination_from_index.settings.field_of_view_arcsec` | `--aperture-radius-arcsec VALUE` (clearer alias) |
 | `query_contamination_from_index.settings.contamination_model.influence_sigma` | `--influence-sigma VALUE` |

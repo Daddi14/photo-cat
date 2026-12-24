@@ -24,6 +24,11 @@ magnitudine configurati. La query viene rifiutata se questo raggio supera il
 raggio rappresentato dall'indice. Il flusso extra e l'elenco dei contaminanti
 usano gli stessi filtri di raggio e magnitudine.
 
+Quando l'indice contiene i moti propri e la query imposta un'epoca di osservazione
+(`observation_epoch`, oppure un'epoca per target tramite `target_epoch_column`),
+ogni target e i suoi vicini vengono prima spostati a quell'epoca. Sono incluse le
+sorgenti che entrano nel raggio da oltre il raggio di build dell'indice.
+
 ## Modello di contaminazione e terminologia
 
 PHOTO-CAT produce metriche di contaminazione a livello di catalogo, simili
@@ -92,12 +97,17 @@ Ogni risultato target include:
 - numero di contaminanti selezionati
 - lista delle sorgenti contaminanti
 - coordinate, magnitudini e separazioni dei contaminanti
+- in una query con epoca di osservazione: `observation_epoch` (null per un target
+  valutato con le posizioni del catalogo) e `ref_epoch`, `pmra` e `pmdec` del
+  target; coordinate e separazioni di target e contaminanti sono allora quelle
+  all'epoca di osservazione
 
 Per la riproducibilità, ogni query scrive anche un metadata sidecar JSON in
 `INDEX_DIR/results/metadata/`. Il sidecar registra versione di PHOTO-CAT, valori
 di configurazione selezionati, numero di target, manifest dell'indice, SHA-256
 del catalogo usato nella build e le note sull'ambito del modello riportate sopra.
-Il sidecar include anche il checksum del filtro di conversione fotometrica opzionale.
+Il sidecar include anche il checksum del filtro di conversione fotometrica opzionale
+e, quando si usa un'epoca di osservazione, le impostazioni dei moti propri.
 Il JSON dei risultati rimane una lista semplice di target.
 
 Per impostazione predefinita, gli ID target invalidi o assenti dall'indice

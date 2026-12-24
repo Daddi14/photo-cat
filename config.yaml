@@ -89,6 +89,17 @@ build_neighbors_index:
       # logg_gspphot_phoenix_upper: logg_gspphot_phoenix_upper
       # mh_gspphot_phoenix_lower: mh_gspphot_phoenix_lower
       # mh_gspphot_phoenix_upper: mh_gspphot_phoenix_upper
+    # Optional proper motions. Leave the block commented to keep every position fixed.
+    # With it, a query can move targets and neighbours to an observation epoch.
+    # pmra and pmdec are in mas/yr (pmra includes cos(dec), as in Gaia); all three
+    # keys are required together. ref_epoch names a column with each row's epoch
+    # (for a catalogue merged from several releases), or gives one Julian year for
+    # the whole catalogue: 2016.0 for Gaia DR3, 2015.5 for Gaia DR2. Rows without a
+    # proper motion keep their catalogue position at every epoch.
+    # astrometry_columns:
+    #   pmra: pmra
+    #   pmdec: pmdec
+    #   ref_epoch: ref_epoch        # or: ref_epoch: 2016.0
   settings:
     use_dask: true
     calculate_separations: false
@@ -101,10 +112,16 @@ query_contamination_from_index:
     TARGETS_INPUT: data/example_catalog.csv
     targets: []
     target_source_id_column: source_id
+    # Optional: a Targets CSV column with one observation epoch (Julian year) per
+    # target. Empty cells use observation_epoch below.
+    # target_epoch_column: obs_epoch
   settings:
     field_of_view_arcsec: 47.0
     delta_mag: 5.0
     include_missing_targets: false
+    # Optional: decimal Julian year of the observation, for example 2029.5. Needs an
+    # index built with astrometry_columns. Leave null to use the catalogue positions.
+    observation_epoch: null
     contamination_bands:
     - gaia_g
     # Optional: choose the reference/output band for contaminant selection and metrics.

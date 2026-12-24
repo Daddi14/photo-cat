@@ -98,6 +98,44 @@ ITALIAN: dict[str, str] = {
     "Stellar parameters (optional, PHOENIX)": "Parametri stellari (opzionali, PHOENIX)",
     "One parameter=catalog_column per line, for example teff_gspphot_phoenix=teff_gspphot_phoenix. Missing row values use the recorded fallback.":
         "Un parametro=colonna_catalogo per riga, per esempio teff_gspphot_phoenix=teff_gspphot_phoenix. I valori mancanti usano il fallback registrato.",
+    'Insert all keys as examples':
+        'Inserisci tutte le chiavi come esempi',
+    'Proper motions (optional)':
+        'Moti propri (opzionali)',
+    'One key=catalog_column per line: pmra, pmdec (mas/yr) and ref_epoch, a column or one Julian year such as 2016.0. Leave empty to keep positions fixed. Set the observation epoch in Search settings or in a Targets CSV column.':
+        "Una chiave=colonna_catalogo per riga: pmra, pmdec (mas/anno) e ref_epoch, una colonna oppure un solo anno giuliano come 2016.0. Lascia vuoto per tenere fisse le posizioni. Imposta l'epoca di osservazione in Impostazioni di ricerca o in una colonna del CSV dei target.",
+    'Targets epoch column (optional)':
+        'Colonna epoca dei target (opzionale)',
+    'Observation epoch, Julian year (optional)':
+        'Epoca di osservazione, anno giuliano (opzionale)',
+    '# Remove # in front of each line your catalogue has; right side = your CSV column.':
+        '# Togli # davanti a ogni riga presente nel tuo catalogo; a destra = la tua colonna CSV.',
+    '# Gaia BP and RP: needed to convert the flux into another band.':
+        "# Gaia BP e RP: servono per convertire il flusso in un'altra banda.",
+    '# Any output band can also be read directly from a catalogue column, for example:':
+        '# Ogni banda di output può anche essere letta direttamente da una colonna del catalogo, per esempio:',
+    '# Group 1 (preferred): GSP-Phot fitted with the PHOENIX library.':
+        '# Gruppo 1 (preferito): GSP-Phot con la libreria PHOENIX.',
+    '# Group 2: GSP-Spec, from the RVS spectra.':
+        '# Gruppo 2: GSP-Spec, dagli spettri RVS.',
+    '# Group 2b: GSP-Spec ANN solution.':
+        '# Gruppo 2b: soluzione GSP-Spec ANN.',
+    '# Group 3: GSP-Phot best-library solution.':
+        '# Gruppo 3: soluzione GSP-Phot della libreria migliore.',
+    '# Optional: log g from FLAME mass and radius.':
+        '# Opzionale: log g da massa e raggio FLAME.',
+    '# Optional: extinction applied to the model spectrum.':
+        '# Opzionale: estinzione applicata allo spettro modello.',
+    '# Optional: provenance and fit quality, recorded only.':
+        '# Opzionale: provenienza e qualità del fit, solo registrate.',
+    '# Optional: 16th/84th percentile bounds, recorded only.':
+        '# Opzionale: limiti al 16° e 84° percentile, solo registrati.',
+    '# pmra and pmdec in mas/yr (pmra includes cos(dec), as in Gaia). Both are required.':
+        '# pmra e pmdec in mas/anno (pmra include cos(dec), come in Gaia). Servono entrambi.',
+    "# ref_epoch (required): the column with each row's epoch, for mixed catalogues,":
+        "# ref_epoch (obbligatoria): la colonna con l'epoca di ogni riga, per cataloghi misti,",
+    '# or one Julian year for the whole catalogue (Gaia DR3: 2016.0, DR2: 2015.5).':
+        '# oppure un solo anno giuliano per tutto il catalogo (Gaia DR3: 2016.0, DR2: 2015.5).',
     "Apply PHOENIX extinction from azero_gspphot_phoenix":
         "Applica l'estinzione PHOENIX da azero_gspphot_phoenix",
     "PHOENIX grid path": "Percorso griglia PHOENIX",
@@ -540,6 +578,12 @@ ITALIAN: dict[str, str] = {
     "enable or disable Dask catalogue loading": "abilita o disabilita il caricamento del catalogo con Dask",
     "write neighbour separations during index building": "salva le separazioni dei vicini durante la costruzione dell'indice",
     "maximum neighbour search radius in arcseconds": "raggio massimo di ricerca dei vicini in arcosecondi",
+    'optional proper-motion map pmra=column,pmdec=column,ref_epoch=column-or-year, e.g. pmra=pmra,pmdec=pmdec,ref_epoch=2016.0':
+        'mappa opzionale dei moti propri pmra=colonna,pmdec=colonna,ref_epoch=colonna-o-anno, per esempio pmra=pmra,pmdec=pmdec,ref_epoch=2016.0',
+    'Julian year of the observation, e.g. 2029.5; moves positions with the index proper motions':
+        "anno giuliano dell'osservazione, per esempio 2029.5; sposta le posizioni con i moti propri dell'indice",
+    'optional targets CSV column with one observation epoch per target':
+        "colonna opzionale del CSV dei target con un'epoca di osservazione per target",
     "catalogue processing chunk size": "numero di righe del catalogo elaborate per blocco",
     "row interval used when flushing neighbour buffers": "intervallo di righe per il salvataggio dei buffer dei vicini",
     "existing output/index directory used by the query step": "cartella output/indice esistente usata dalla query",
@@ -716,6 +760,16 @@ TOOLTIPS_EN: dict[str, str] = {
     "Max build radius, arcsec": "Largest neighbour distance stored in the index. It must cover every aperture or influence radius you plan to query.",
     "Query aperture radius, arcsec": "Radius of the circular measurement region around each target. One arcsecond is 1/3600 of a degree.",
     "Influence radius, number of sigmas": "How many PSF standard deviations still count as leakage. Multiplied by sigma = FWHM / 2.355 it gives the outer search radius.",
+    'Insert all keys as examples':
+        'Adds every key this box accepts as commented example lines. Remove the # in front of the lines your catalogue has and edit the column names; lines starting with # are ignored.',
+    'Proper motions (optional)':
+        'Map proper-motion columns so positions can be moved from the catalogue epoch to the observation epoch. Without them every position stays fixed, as in earlier versions.',
+    'One key=catalog_column per line: pmra, pmdec (mas/yr) and ref_epoch, a column or one Julian year such as 2016.0. Leave empty to keep positions fixed. Set the observation epoch in Search settings or in a Targets CSV column.':
+        'pmra already includes cos(dec), as in Gaia. ref_epoch is a column when the catalogue merges several epochs, or one year such as 2016.0 for Gaia DR3.',
+    'Targets epoch column (optional)':
+        'Column of the targets CSV with one observation epoch per target, as a decimal Julian year. Empty cells use the observation epoch in Search settings.',
+    'Observation epoch, Julian year (optional)':
+        'Decimal Julian year of the observation, for example 2029.5. Targets and neighbours are moved there with the index proper motions; leave empty to keep the catalogue positions.',
     "Delta magnitude": "Maximum neighbour-minus-target magnitude difference. A value of 5 includes neighbours up to 100 times fainter than the target.",
     "Contamination bands (comma-separated, or all)": "Photometric bands used to calculate flux ratios. Use all to process every band stored in the index.",
     "Photometric band conversion (optional)": "Convert catalogue flux into a mission band before contamination is computed.",
@@ -774,6 +828,16 @@ TOOLTIPS_IT: dict[str, str] = {
     "Max build radius, arcsec": "Massima distanza dei vicini salvata nell'indice. Deve coprire ogni apertura o raggio di influenza che userai.",
     "Query aperture radius, arcsec": "Raggio della regione circolare attorno al target. Un arcosecondo equivale a 1/3600 di grado.",
     "Influence radius, number of sigmas": "Quante deviazioni standard della PSF contano come leakage. Moltiplicato per sigma = FWHM / 2.355 dà il raggio di ricerca esterno.",
+    'Insert all keys as examples':
+        'Aggiunge tutte le chiavi accettate da questo riquadro come righe di esempio commentate. Togli # davanti alle righe presenti nel tuo catalogo e correggi i nomi delle colonne; le righe che iniziano con # sono ignorate.',
+    'Proper motions (optional)':
+        "Associa le colonne dei moti propri per spostare le posizioni dall'epoca del catalogo a quella dell'osservazione. Senza di esse le posizioni restano fisse, come nelle versioni precedenti.",
+    'One key=catalog_column per line: pmra, pmdec (mas/yr) and ref_epoch, a column or one Julian year such as 2016.0. Leave empty to keep positions fixed. Set the observation epoch in Search settings or in a Targets CSV column.':
+        'pmra include già cos(dec), come in Gaia. ref_epoch è una colonna quando il catalogo unisce più epoche, oppure un anno come 2016.0 per Gaia DR3.',
+    'Targets epoch column (optional)':
+        "Colonna del CSV dei target con un'epoca di osservazione per target, in anni giuliani decimali. Le celle vuote usano l'epoca di osservazione delle impostazioni di ricerca.",
+    'Observation epoch, Julian year (optional)':
+        "Anno giuliano decimale dell'osservazione, per esempio 2029.5. Target e vicini vengono spostati a quell'epoca con i moti propri dell'indice; lascia vuoto per usare le posizioni del catalogo.",
     "Delta magnitude": "Massima differenza magnitudine_vicino - magnitudine_target. Il valore 5 include vicini fino a 100 volte più deboli.",
     "Contamination bands (comma-separated, or all)": "Bande fotometriche usate nei rapporti di flusso. Usa all per elaborare tutte le bande nell'indice.",
     "Photometric band conversion (optional)": "Converte il flusso del catalogo in una banda di missione prima del calcolo della contaminazione.",

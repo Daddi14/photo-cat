@@ -25,6 +25,8 @@ def test_cli_run_accepts_all_override_groups(tmp_path: Path, monkeypatch) -> Non
         "--ra-column", "RA", "--dec-column", "DEC", "--mag-column", "G", "--no-use-dask",
         "--calculate-separations", "--max-radius-arcsec", "180", "--chunk-size", "500",
         "--stellar-parameter-columns", "teff_gspphot_phoenix=teff_phx,logg_gspphot_phoenix=logg_phx",
+        "--astrometry-columns", "pmra=pm_ra,pmdec=pm_dec,ref_epoch=2016.0",
+        "--observation-epoch", "2029.5", "--target-epoch-column", "obs_epoch",
         "--buffer-flush-interval", "25", "--index-dir", "output/run", "--no-targets-input",
         "--targets", "1001,HD 216608A", "--target-source-id-column", "id", "--field-of-view-arcsec", "60",
         "--delta-mag", "4", "--output-band", "custom",
@@ -50,6 +52,9 @@ def test_cli_run_accepts_all_override_groups(tmp_path: Path, monkeypatch) -> Non
         "teff_gspphot_phoenix": "teff_phx",
         "logg_gspphot_phoenix": "logg_phx",
     }
+    assert overrides["astrometry_columns"] == {"pmra": "pm_ra", "pmdec": "pm_dec", "ref_epoch": "2016.0"}
+    assert overrides["observation_epoch"] == 2029.5
+    assert overrides["target_epoch_column"] == "obs_epoch"
     assert overrides["buffer_flush_interval"] == 25
     assert overrides["index_dir"] == str((tmp_path / "output" / "run").resolve())
     assert overrides["targets_input"] is None

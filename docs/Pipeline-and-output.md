@@ -23,6 +23,11 @@ magnitude criteria. The query is rejected if this radius is larger than the
 radius represented by the index. The extra-flux metric and contaminant list use
 the same radius and magnitude selection.
 
+When the index stores proper motions and the query sets an observation epoch
+(`observation_epoch`, or one epoch per target through `target_epoch_column`),
+each target and its neighbours are first moved to that epoch. Sources that move
+into the radius from beyond the index build radius are included.
+
 ## Contamination model and terminology
 
 PHOTO-CAT reports catalogue-level, aperture-like contamination metrics.
@@ -89,11 +94,16 @@ Each target result includes:
 - number of selected contaminants
 - contaminant source list
 - contaminant coordinates, magnitudes, and separations
+- in a query with an observation epoch: `observation_epoch` (null for a target
+  evaluated at the catalogue positions), and the target's `ref_epoch`, `pmra`,
+  and `pmdec`; target and contaminant coordinates and separations are then those
+  at the observation epoch
 
 For reproducibility, each query also writes a sidecar metadata JSON file under
 `INDEX_DIR/results/metadata/`. The sidecar records the PHOTO-CAT version, selected
 configuration values, target count, index manifest, catalogue SHA-256 from the
-index build, optional photometric-conversion filter checksum, and the model-scope notes
+index build, optional photometric-conversion filter checksum, the proper-motion
+settings when an observation epoch is used, and the model-scope notes
 above. The target-result JSON remains a
 plain list of target entries.
 

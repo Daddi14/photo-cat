@@ -35,6 +35,7 @@ from .i18n import (
     tooltip_for,
     tr,
 )
+from .astrometry import constant_epoch
 from .load_config import CONTAMINATION_MODES, GAUSSIAN_FWHM_TO_SIGMA
 from .photometry.catalogs import CATALOGS
 from .photometry.conversion import METHOD_AUTO, METHOD_GAIA_EMPIRICAL, SUPPORTED_CONVERSION_METHODS
@@ -47,6 +48,93 @@ NO_CONVERSION_LABEL = "(none - catalogue band)"
 
 # Longest facility description kept in the picker, so one entry stays readable.
 _SVO_DESCRIPTION_MAX = 70
+
+# Every key each column-mapping box accepts, as commented example lines that the
+# "Insert all keys as examples" buttons add. Lines starting with # are ignored, so
+# the user only removes the # in front of the lines their catalogue can fill. The
+# right side is pre-filled with the Gaia archive column name.
+MAGNITUDE_COLUMNS_TEMPLATE = (
+    ("# Remove # in front of each line your catalogue has; right side = your CSV column.", None),
+    ("# Gaia BP and RP: needed to convert the flux into another band.", None),
+    ("gaia_bp", "phot_bp_mean_mag"),
+    ("gaia_rp", "phot_rp_mean_mag"),
+    ("# Any output band can also be read directly from a catalogue column, for example:", None),
+    ("tess", "Tmag"),
+    ("2mass_j", "j_m"),
+    ("2mass_h", "h_m"),
+    ("2mass_ks", "ks_m"),
+)
+STELLAR_PARAMETER_COLUMNS_TEMPLATE = (
+    ("# Remove # in front of each line your catalogue has; right side = your CSV column.", None),
+    ("# Group 1 (preferred): GSP-Phot fitted with the PHOENIX library.", None),
+    ("teff_gspphot_phoenix", "teff_gspphot_phoenix"),
+    ("logg_gspphot_phoenix", "logg_gspphot_phoenix"),
+    ("mh_gspphot_phoenix", "mh_gspphot_phoenix"),
+    ("# Group 2: GSP-Spec, from the RVS spectra.", None),
+    ("teff_gspspec", "teff_gspspec"),
+    ("logg_gspspec", "logg_gspspec"),
+    ("mh_gspspec", "mh_gspspec"),
+    ("# Group 2b: GSP-Spec ANN solution.", None),
+    ("teff_gspspec_ann", "teff_gspspec_ann"),
+    ("logg_gspspec_ann", "logg_gspspec_ann"),
+    ("mh_gspspec_ann", "mh_gspspec_ann"),
+    ("# Group 3: GSP-Phot best-library solution.", None),
+    ("teff_gspphot", "teff_gspphot"),
+    ("logg_gspphot", "logg_gspphot"),
+    ("mh_gspphot", "mh_gspphot"),
+    ("# Optional: log g from FLAME mass and radius.", None),
+    ("mass_flame", "mass_flame"),
+    ("radius_flame", "radius_flame"),
+    ("# Optional: extinction applied to the model spectrum.", None),
+    ("azero_gspphot_phoenix", "azero_gspphot_phoenix"),
+    ("# Optional: provenance and fit quality, recorded only.", None),
+    ("libname_best_gspphot", "libname_best_gspphot"),
+    ("logposterior_gspphot_phoenix", "logposterior_gspphot_phoenix"),
+    ("mcmcaccept_gspphot_phoenix", "mcmcaccept_gspphot_phoenix"),
+    ("# Optional: 16th/84th percentile bounds, recorded only.", None),
+    ("teff_gspphot_phoenix_lower", "teff_gspphot_phoenix_lower"),
+    ("teff_gspphot_phoenix_upper", "teff_gspphot_phoenix_upper"),
+    ("logg_gspphot_phoenix_lower", "logg_gspphot_phoenix_lower"),
+    ("logg_gspphot_phoenix_upper", "logg_gspphot_phoenix_upper"),
+    ("mh_gspphot_phoenix_lower", "mh_gspphot_phoenix_lower"),
+    ("mh_gspphot_phoenix_upper", "mh_gspphot_phoenix_upper"),
+)
+ASTROMETRY_COLUMNS_TEMPLATE = (
+    ("# Remove # in front of each line your catalogue has; right side = your CSV column.", None),
+    ("# pmra and pmdec in mas/yr (pmra includes cos(dec), as in Gaia). Both are required.", None),
+    ("pmra", "pmra"),
+    ("pmdec", "pmdec"),
+    ("# ref_epoch (required): the column with each row's epoch, for mixed catalogues,", None),
+    ("ref_epoch", "ref_epoch"),
+    ("# or one Julian year for the whole catalogue (Gaia DR3: 2016.0, DR2: 2015.5).", None),
+    ("ref_epoch", "2016.0"),
+)
+
+
+def mapping_template_text(template: tuple[tuple[str, str | None], ...]) -> str:
+    """Render a column-mapping template as commented key=column lines."""
+    return "\n".join(
+        tr(key) if (column is None) else f"# {key}={column}"
+        for key, column in template
+    )
+
+
+def parse_mapping_lines(raw_text: str, kind: str, example: str) -> dict[str, str]:
+    """Parse key=catalog_column lines, skipping blank lines and # comments."""
+    parsed: dict[str, str] = {}
+    for line in raw_text.splitlines():
+        line = line.strip()
+        if (line == "" or line.startswith("#")):
+            continue
+        if ("=" not in line):
+            raise ValueError(f'Invalid {kind} line: "{line}".\n\nUse {example}.')
+        key, column = (part.strip() for part in line.split("=", 1))
+        if (key == "" or column == ""):
+            raise ValueError(f'Invalid {kind} line: "{line}". Name and column cannot be empty.')
+        if (key in parsed):
+            raise ValueError(f'Invalid {kind} lines: "{key}" is declared twice. Keep one line for it.')
+        parsed[key] = column
+    return parsed
 
 
 def conversion_output_band_values() -> list[str]:
@@ -458,6 +546,8 @@ class ConfigGui(tk.Tk):
         self.catalog_mag_column_var = tk.StringVar()
         self.targets_input_var = tk.StringVar()
         self.targets_source_id_column_var = tk.StringVar()
+        self.target_epoch_column_var = tk.StringVar()
+        self.observation_epoch_var = tk.StringVar()
         self.out_dir_var = tk.StringVar()
         self.index_dir_var = tk.StringVar()
         self.max_radius_var = tk.StringVar()
@@ -495,6 +585,7 @@ class ConfigGui(tk.Tk):
         self.targets_text = None
         self.magnitude_columns_text = None
         self.stellar_parameter_columns_text = None
+        self.astrometry_columns_text = None
         self.catalog_entry = None
         self._applying_catalog_defaults = False
         self._catalog_auto_update_after_id = None
@@ -1288,6 +1379,11 @@ class ConfigGui(tk.Tk):
         self.magnitude_columns_text = self.make_text_widget(magnitude_bands, height=3)
         self.magnitude_columns_text._photocat_tooltip_key = "Magnitude bands (optional extra bands)"
         self.magnitude_columns_text.grid(row=1, column=0, sticky="ew")
+        ttk.Button(
+            magnitude_bands,
+            text="Insert all keys as examples",
+            command=lambda: self.insert_mapping_template(self.magnitude_columns_text, MAGNITUDE_COLUMNS_TEMPLATE),
+        ).grid(row=2, column=0, sticky="w", pady=(5, 0))
 
         stellar_parameters = ttk.LabelFrame(files_tab, text="Stellar parameters (optional, PHOENIX)", padding=8)
         stellar_parameters.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(6, 0))
@@ -1304,11 +1400,41 @@ class ConfigGui(tk.Tk):
         ).grid(row=0, column=0, sticky="w", pady=(0, 5))
         self.stellar_parameter_columns_text = self.make_text_widget(stellar_parameters, height=4)
         self.stellar_parameter_columns_text.grid(row=1, column=0, sticky="ew")
+        ttk.Button(
+            stellar_parameters,
+            text="Insert all keys as examples",
+            command=lambda: self.insert_mapping_template(
+                self.stellar_parameter_columns_text, STELLAR_PARAMETER_COLUMNS_TEMPLATE
+            ),
+        ).grid(row=2, column=0, sticky="w", pady=(5, 0))
 
-        self.add_file_row(files_tab, 5, "Targets CSV", self.targets_input_var, self.browse_targets)
+        proper_motions = ttk.LabelFrame(files_tab, text="Proper motions (optional)", padding=8)
+        proper_motions.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        proper_motions.columnconfigure(0, weight=1)
+        ttk.Label(
+            proper_motions,
+            text=(
+                "One key=catalog_column per line: pmra, pmdec (mas/yr) and ref_epoch, a column or one Julian "
+                "year such as 2016.0. Leave empty to keep positions fixed. Set the observation epoch in "
+                "Search settings or in a Targets CSV column."
+            ),
+            style="Muted.TLabel",
+            wraplength=880,
+            justify="left",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 5))
+        self.astrometry_columns_text = self.make_text_widget(proper_motions, height=3)
+        self.astrometry_columns_text._photocat_tooltip_key = "Proper motions (optional)"
+        self.astrometry_columns_text.grid(row=1, column=0, sticky="ew")
+        ttk.Button(
+            proper_motions,
+            text="Insert all keys as examples",
+            command=lambda: self.insert_mapping_template(self.astrometry_columns_text, ASTROMETRY_COLUMNS_TEMPLATE),
+        ).grid(row=2, column=0, sticky="w", pady=(5, 0))
+
+        self.add_file_row(files_tab, 6, "Targets CSV", self.targets_input_var, self.browse_targets)
 
         target_columns = ttk.LabelFrame(files_tab, text="Targets column name", padding=8)
-        target_columns.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(6, 0))
+        target_columns.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(6, 0))
         target_columns.columnconfigure(1, weight=1)
 
         ttk.Label(
@@ -1323,12 +1449,13 @@ class ConfigGui(tk.Tk):
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 5))
 
         self.add_entry_row(target_columns, 1, "Targets Source ID column", self.targets_source_id_column_var)
+        self.add_entry_row(target_columns, 2, "Targets epoch column (optional)", self.target_epoch_column_var)
 
-        self.add_folder_row(files_tab, 7, "Output/index folder", self.out_dir_var, self.browse_out_dir)
-        self.add_folder_row(files_tab, 8, "Query index folder", self.index_dir_var, self.browse_index_dir)
+        self.add_folder_row(files_tab, 8, "Output/index folder", self.out_dir_var, self.browse_out_dir)
+        self.add_folder_row(files_tab, 9, "Query index folder", self.index_dir_var, self.browse_index_dir)
 
         manual_targets = ttk.LabelFrame(files_tab, text="Manual targets", padding=8)
-        manual_targets.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        manual_targets.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(8, 0))
         manual_targets.columnconfigure(0, weight=1)
 
         ttk.Label(
@@ -1357,6 +1484,7 @@ class ConfigGui(tk.Tk):
         self.add_entry_row(settings_tab, 2, "Query aperture radius, arcsec", self.field_of_view_var)
         self.add_entry_row(settings_tab, 3, "Delta magnitude", self.delta_mag_var)
         self.add_entry_row(settings_tab, 4, "Contamination bands (comma-separated, or all)", self.contamination_bands_var)
+        self.add_entry_row(settings_tab, 5, "Observation epoch, Julian year (optional)", self.observation_epoch_var)
 
         ttk.Label(
             settings_tab,
@@ -1545,6 +1673,9 @@ class ConfigGui(tk.Tk):
         self.catalog_mag_column_var.set(str(build_columns.get("phot_g_mean_mag", "phot_g_mean_mag")))
         self.targets_input_var.set("" if (query_io.get("TARGETS_INPUT") is None) else str(query_io.get("TARGETS_INPUT", "")))
         self.targets_source_id_column_var.set(str(query_io.get("target_source_id_column", "source_id") or "source_id"))
+        self.target_epoch_column_var.set(str(query_io.get("target_epoch_column") or ""))
+        observation_epoch = query_settings.get("observation_epoch")
+        self.observation_epoch_var.set("" if (observation_epoch is None) else str(observation_epoch))
         self.out_dir_var.set(str(build_io.get("out_dir", "data/output")))
         self.index_dir_var.set(str(query_io.get("INDEX_DIR", "data/output")))
         self.max_radius_var.set(str(build_settings.get("max_radius_arcsec", 120.0)))
@@ -1574,6 +1705,7 @@ class ConfigGui(tk.Tk):
         self.set_manual_targets_text(query_io.get("targets", []) or [])
         self.set_magnitude_columns_text(build_io.get("magnitude_columns", {}) or {}, build_columns.get("phot_g_mean_mag", "phot_g_mean_mag"))
         self.set_stellar_parameter_columns_text(build_io.get("stellar_parameter_columns", {}) or {})
+        self.set_mapping_text(self.astrometry_columns_text, build_io.get("astrometry_columns", {}) or {})
         self.set_advanced_widgets_state()
         self.update_model_field_state()
 
@@ -1613,13 +1745,25 @@ class ConfigGui(tk.Tk):
 
     def set_stellar_parameter_columns_text(self, parameter_columns: dict) -> None:
         """Populate the optional PHOENIX parameter-to-catalogue mapping."""
-        if self.stellar_parameter_columns_text is None:
+        self.set_mapping_text(self.stellar_parameter_columns_text, parameter_columns)
+
+    def set_mapping_text(self, widget: tk.Text | None, mapping: dict) -> None:
+        """Show a key-to-column mapping as one key=column line per entry."""
+        if widget is None:
             return
-        self.stellar_parameter_columns_text.delete("1.0", "end")
-        if parameter_columns:
-            self.stellar_parameter_columns_text.insert(
-                "1.0", "\n".join(f"{key}={value}" for key, value in parameter_columns.items())
-            )
+        widget.delete("1.0", "end")
+        if mapping:
+            widget.insert("1.0", "\n".join(f"{key}={value}" for key, value in mapping.items()))
+
+    def insert_mapping_template(self, widget: tk.Text | None, template: tuple[tuple[str, str | None], ...]) -> None:
+        """Append every accepted key as commented example lines below the current mapping."""
+        if widget is None:
+            return
+        current = widget.get("1.0", "end").strip()
+        widget.delete("1.0", "end")
+        # The trailing newline puts anything typed or pasted afterwards on its own line.
+        widget.insert("1.0", (current + "\n" if current else "") + mapping_template_text(template) + "\n")
+        widget.configure(height=max(int(widget.cget("height")), 8))
 
     def set_advanced_widgets_state(self) -> None:
         state = "normal" if (self.advanced_settings_var.get()) else "disabled"
@@ -2266,54 +2410,31 @@ class ConfigGui(tk.Tk):
     def parse_magnitude_columns(self) -> dict:
         if (self.magnitude_columns_text is None):
             return {}
-
-        raw_text = self.magnitude_columns_text.get("1.0", "end").strip()
-        parsed: dict[str, str] = {}
-        if (raw_text == ""):
-            return parsed
-
-        for line in raw_text.splitlines():
-            line = line.strip()
-            if (line == ""):
-                continue
-
-            if ("=" not in line):
-                raise ValueError(
-                    f'Invalid magnitude band line: "{line}".\n\nUse band=catalog_column, for example gaia_bp=phot_bp_mean_mag.'
-                )
-
-            band, column = line.split("=", 1)
-            band = band.strip()
-            column = column.strip()
-            if (band == "" or column == ""):
-                raise ValueError(f'Invalid magnitude band line: "{line}". Band and column cannot be empty.')
-
-            parsed[band] = column
-
-        return parsed
+        return parse_mapping_lines(
+            self.magnitude_columns_text.get("1.0", "end"),
+            "magnitude band",
+            "band=catalog_column, for example gaia_bp=phot_bp_mean_mag",
+        )
 
     def parse_stellar_parameter_columns(self) -> dict:
         """Parse optional parameter=catalog_column lines for PHOENIX."""
         if self.stellar_parameter_columns_text is None:
             return {}
-        raw_text = self.stellar_parameter_columns_text.get("1.0", "end").strip()
-        parsed: dict[str, str] = {}
-        for line in raw_text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            if "=" not in line:
-                raise ValueError(
-                    f'Invalid stellar parameter line: "{line}".\n\n'
-                    "Use parameter=catalog_column."
-                )
-            parameter, column = (part.strip() for part in line.split("=", 1))
-            if not parameter or not column:
-                raise ValueError(
-                    f'Invalid stellar parameter line: "{line}". Parameter and column cannot be empty.'
-                )
-            parsed[parameter] = column
-        return parsed
+        return parse_mapping_lines(
+            self.stellar_parameter_columns_text.get("1.0", "end"),
+            "stellar parameter",
+            "parameter=catalog_column, for example teff_gspphot_phoenix=teff_gspphot_phoenix",
+        )
+
+    def parse_astrometry_columns(self) -> dict:
+        """Parse optional pmra/pmdec/ref_epoch=catalog_column lines."""
+        if self.astrometry_columns_text is None:
+            return {}
+        return parse_mapping_lines(
+            self.astrometry_columns_text.get("1.0", "end"),
+            "proper motion",
+            "key=catalog_column, for example pmra=pmra",
+        )
 
     def parse_contamination_bands(self) -> list[str]:
         raw = self.contamination_bands_var.get().strip()
@@ -2448,6 +2569,12 @@ class ConfigGui(tk.Tk):
             self.catalog_mag_column_var.get().strip(),
         ]
 
+        # Already parsed without error by build_config_from_fields above.
+        catalog_columns.extend(
+            column for key, column in self.parse_astrometry_columns().items()
+            if not (key == "ref_epoch" and constant_epoch(column) is not None)
+        )
+
         if (self.run_build_var.get()):
             if (not self.validate_csv_columns("Catalog CSV", catalog_path, catalog_columns)):
                 return False
@@ -2492,6 +2619,8 @@ class ConfigGui(tk.Tk):
 
         if (self.run_query_var.get() and targets_input != ""):
             target_columns = [self.targets_source_id_column_var.get().strip()]
+            if (self.target_epoch_column_var.get().strip() != ""):
+                target_columns.append(self.target_epoch_column_var.get().strip())
             if (not self.validate_csv_columns("Targets CSV", targets_input, target_columns)):
                 return False
 
@@ -2516,6 +2645,9 @@ class ConfigGui(tk.Tk):
         magnitude_columns = {"gaia_g": catalog_mag_column}
         magnitude_columns.update(self.parse_magnitude_columns())
         stellar_parameter_columns = self.parse_stellar_parameter_columns()
+        astrometry_columns = self.parse_astrometry_columns()
+        observation_epoch_text = self.observation_epoch_var.get().strip()
+        target_epoch_column = self.target_epoch_column_var.get().strip()
 
         contamination_bands = self.parse_contamination_bands()
 
@@ -2566,6 +2698,7 @@ class ConfigGui(tk.Tk):
                     },
                     "magnitude_columns": magnitude_columns,
                     "stellar_parameter_columns": stellar_parameter_columns,
+                    "astrometry_columns": astrometry_columns,
                 },
                 "settings": {
                     "use_dask": bool(self.use_dask_var.get()),
@@ -2581,9 +2714,11 @@ class ConfigGui(tk.Tk):
                     "TARGETS_INPUT": targets_input_value,
                     "targets": manual_targets,
                     "target_source_id_column": targets_source_id_column,
+                    "target_epoch_column": target_epoch_column or None,
                 },
                 "settings": {
                     "field_of_view_arcsec": float(self.field_of_view_var.get().strip()),
+                    "observation_epoch": float(observation_epoch_text) if (observation_epoch_text != "") else None,
                     "delta_mag": float(self.delta_mag_var.get().strip()),
                     "include_missing_targets": bool(self.include_missing_targets_var.get()),
                     "contamination_bands": contamination_bands,

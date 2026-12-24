@@ -68,6 +68,8 @@ Le chiavi documentate in queste sezioni, il comportamento dei percorsi relativi 
 
 Una build completata scrive i file documentati dell'indice dei vicini nella directory di output configurata, e richiede un `index_manifest.json` completo e array NumPy sicuri senza oggetti. Gli array a oggetti o pickle non sicuri non vengono mai deserializzati.
 
+Un indice costruito con `astrometry_columns` contiene anche `pmra.npy`, `pmdec.npy` e `ref_epoch.npy`, descritti dal blocco `astrometry` del manifest. Gli indici senza di esso mantengono la firma di build precedente e restano validi.
+
 ## Risultati della query
 
 La fase query scrive file JSON in `INDEX_DIR/results`.
@@ -104,7 +106,10 @@ Ogni risultato per target preserva i campi documentati per:
 - frazioni di flusso scalari `*_converted` utilizzabili dagli strumenti di screening e
   validazione;
 - righe target non risolte quando richieste esplicitamente, con `status` uguale
-  a `missing_from_index` o `invalid_target_id`.
+  a `missing_from_index` o `invalid_target_id`;
+- in una query con epoca di osservazione, `observation_epoch`, `ref_epoch`, `pmra`
+  e `pmdec` su ogni riga target, con coordinate e separazioni all'epoca di
+  osservazione. Una query senza epoca non scrive questi campi né valori diversi.
 
 Ogni query scrive anche un metadata sidecar per la riproducibilità in
 `INDEX_DIR/results/metadata/`, con schema versione `1`. Il sidecar include

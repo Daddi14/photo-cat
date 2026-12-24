@@ -24,6 +24,13 @@ The preferred triplet is `teff_gspphot_phoenix`, `logg_gspphot_phoenix`, and
 mass/radius, and BP/RP columns enable the documented fallbacks. Unlike the four
 mandatory catalogue fields, atmospheric values may be missing per row.
 
+To move positions to an observation epoch, include and map the proper motions:
+`pmra` and `pmdec` in mas/yr (`pmra` includes cos(dec), as in Gaia) and the
+epoch of each position, `ref_epoch`, as a decimal Julian year. `ref_epoch` can be
+a column, needed when the catalogue merges releases with different epochs, or
+one year for the whole file. Missing proper motions are allowed per row; those
+sources stay where the catalogue puts them.
+
 ## Targets CSV
 
 The targets CSV identifies the sources to query against the built neighbour index.
@@ -33,6 +40,11 @@ The default target identifier column is:
 - `source_id`
 
 The target values must match IDs from the catalogue.
+
+An optional column, named with `target_epoch_column`, can give each target its
+own observation epoch as a decimal Julian year (for example `2029.5`). Empty
+cells use `observation_epoch`. The same target may appear on several rows with
+different epochs.
 
 ## Manual targets
 
