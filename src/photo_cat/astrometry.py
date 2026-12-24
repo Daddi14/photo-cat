@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
+import pandas as pd
 
 
 ASTROMETRY_KEYS: Final[tuple[str, ...]] = ("pmra", "pmdec", "ref_epoch")
@@ -28,6 +29,8 @@ MAX_PROPER_MOTION_MAS_YR: Final[float] = 20000.0
 MIN_EPOCH_YEAR: Final[float] = 1800.0
 MAX_EPOCH_YEAR: Final[float] = 2300.0
 _MAS_TO_RAD: Final[float] = np.deg2rad(1.0 / 3.6e6)
+# Cell text that means "no value", as written by common catalogue tools.
+MISSING_TEXT: Final[frozenset[str]] = frozenset({"", "nan", "null", "none", "na", "n/a", "--"})
 
 
 def epoch_is_valid(value: float) -> bool:
@@ -35,10 +38,18 @@ def epoch_is_valid(value: float) -> bool:
     return bool(np.isfinite(value) and MIN_EPOCH_YEAR <= value <= MAX_EPOCH_YEAR)
 
 
+def _without_julian_prefix(value: Any) -> Any:
+    """Accept the usual J notation of Julian years: J2016.0 is 2016.0."""
+    if (isinstance(value, str)):
+        text = value.strip()
+        return text[1:] if (text[:1] in ("J", "j")) else text
+    return value
+
+
 def parse_epoch(value: Any, label: str) -> float:
     """Parse one decimal Julian year, rejecting text, MJD/JD values, and NaN."""
     try:
-        epoch = float(value)
+        epoch = float(_without_julian_prefix(value))
     except (TypeError, ValueError) as error:
         raise ValueError(f"{label} must be a decimal Julian year such as 2016.0, not {value!r}.") from error
     if (not epoch_is_valid(epoch)):
@@ -52,9 +63,25 @@ def parse_epoch(value: Any, label: str) -> float:
 def constant_epoch(value: str) -> float | None:
     """Return the fixed catalogue epoch written as ``ref_epoch=2016.0``, or None for a column name."""
     try:
-        return float(value)
+        return float(_without_julian_prefix(value))
     except (TypeError, ValueError):
         return None
+
+
+def column_numbers(raw: pd.Series, *, julian: bool = False) -> tuple[pd.Series, pd.Series]:
+    """Convert a catalogue column to float64 and flag cells holding text that is not a number.
+
+    Empty cells and the usual missing-value words (NaN, null, ...) become NaN and are
+    not flagged. ``julian`` also accepts epochs written as J2016.0.
+    """
+    if (pd.api.types.is_numeric_dtype(raw)):
+        return pd.to_numeric(raw, errors="coerce").astype(np.float64), pd.Series(False, index=raw.index)
+    text = raw.astype(str).str.strip()
+    missing = raw.isna() | text.str.lower().isin(MISSING_TEXT)
+    if (julian):
+        text = text.str.replace(r"^[Jj]", "", regex=True)
+    numbers = pd.to_numeric(text, errors="coerce").astype(np.float64)
+    return numbers.where(~missing), numbers.isna() & ~missing
 
 
 def propagate_positions(

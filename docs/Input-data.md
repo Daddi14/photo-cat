@@ -58,6 +58,25 @@ Column names are case-sensitive. They must match the CSV header exactly.
 
 If your catalogue uses different names, configure them in the graphical configurator before running the pipeline.
 
+## How PHOTO-CAT checks the files
+
+Both CSV files must be UTF-8 text, separated by commas, with a dot as the decimal
+separator. PHOTO-CAT checks them before it uses them:
+
+- A row with more or fewer fields than the header stops the run and is shown. This
+  usually means a decimal comma (`12,5`) or a comma inside an unquoted value, which
+  would otherwise move the rest of the row into the wrong columns.
+- A file saved in another encoding, or separated by semicolons or tabs, stops the
+  run with instructions to save it again as CSV UTF-8.
+- A catalogue row whose RA, Dec, or magnitude is missing, is text, or is out of
+  range is dropped with a warning that gives its row number. Magnitudes outside
+  -5 to 35 count as out of range: they are placeholders such as 99 or -9999, which
+  would otherwise dominate the contamination.
+- Text, infinities, or placeholder magnitudes in optional columns (extra bands,
+  stellar parameters) are treated as missing, with a warning naming the rows.
+- Target IDs are read as text, so an empty cell no longer changes `2` into `2.0`.
+- Unknown settings in `config.yaml`, usually typos, are listed in a warning.
+
 ## Example files
 
 Small example files are included in `data/`:

@@ -104,7 +104,10 @@ giuliano decimale per tutto il catalogo: `2016.0` per Gaia DR3, `2015.5` per
 Gaia DR2. Le righe senza moto proprio o epoca, come le soluzioni Gaia a due
 parametri, restano nella posizione del catalogo a ogni epoca. Un moto proprio
 totale oltre 20000 mas/anno, o un'epoca fuori da 1800-2300 (un MJD o JD inserito
-per errore), interrompe la build indicando le righe responsabili.
+per errore), interrompe la build indicando le righe responsabili, e lo stesso vale
+per un testo in queste colonne (per esempio una virgola decimale, `12,5`). Le epoche
+si possono scrivere anche come `J2016.0`. Le tre chiavi devono indicare tre colonne
+diverse, nessuna già usata per un'altra grandezza.
 
 L'indice dei vicini viene comunque costruito sulle posizioni del catalogo, quindi
 un solo indice serve per qualunque epoca di osservazione.

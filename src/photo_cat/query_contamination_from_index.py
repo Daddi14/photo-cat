@@ -132,7 +132,6 @@ Output
           INDEX_DIR / "results" / "metadata" / "<result_stem>_metadata.json"
 """
 
-import csv
 import os
 import json
 from dataclasses import asdict, dataclass, replace
@@ -145,7 +144,7 @@ import pandas as pd
 from scipy.stats import ncx2
 
 from . import __version__
-from .astrometry import ProperMotions, epoch_is_valid, load_proper_motions
+from .astrometry import ProperMotions, column_numbers, epoch_is_valid, load_proper_motions
 from .photometry.catalogs import resolve_catalog
 from .photometry.conversion import (
     STATUS_MISSING_INPUT,
@@ -173,11 +172,15 @@ from .load_config import (
 from .pipeline_display import ActivityBar, progress_bar
 from .path_policy import (
     IndexPaths,
+    check_csv_rows,
     ensure_query_output_directory,
     index_paths,
+    not_utf8_message,
     query_output_json_path,
+    separator_hint,
     validate_index_paths,
 )
+from .path_policy import read_csv_header as read_checked_csv_header
 
 
 logger = get_logger(__name__)
@@ -263,14 +266,7 @@ def _converted_flux(magnitude: float) -> float | None:
 
 
 def read_csv_header(csv_path: str) -> list[str]:
-    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        try:
-            header = next(reader)
-        except StopIteration:
-            raise ValueError(f"Targets CSV is empty: {csv_path}")
-
-    return [str(column).strip() for column in header]
+    return read_checked_csv_header(csv_path, "Targets CSV")
 
 
 def validate_target_column(csv_path: str, target_source_id_column: str) -> None:
@@ -303,7 +299,7 @@ def validate_target_column(csv_path: str, target_source_id_column: str) -> None:
     if (len(header) > 80):
         message += f"\n- ... and {len(header) - 80} more"
 
-    raise ValueError(message)
+    raise ValueError(message + separator_hint(header))
 
 
 
@@ -625,7 +621,17 @@ def load_catalog_arrays(
         if (target_epoch_column is not None):
             validate_target_column(TARGETS_INPUT, target_epoch_column)
             target_columns.append(target_epoch_column)
-        target_dataframe = pd.read_csv(TARGETS_INPUT, usecols=list(dict.fromkeys(target_columns)))
+        check_csv_rows(TARGETS_INPUT, "Targets CSV", len(read_csv_header(TARGETS_INPUT)))
+        try:
+            # Read IDs as text: one empty cell would otherwise turn the column into floats
+            # (2 -> "2.0") and round 19-digit Gaia IDs.
+            target_dataframe = pd.read_csv(
+                TARGETS_INPUT,
+                usecols=list(dict.fromkeys(target_columns)),
+                dtype={target_source_id_column: str},
+            )
+        except UnicodeDecodeError as error:
+            raise ValueError(not_utf8_message(TARGETS_INPUT, "Targets CSV")) from error
         if (len(target_dataframe) == 0):
             raise ValueError(
                 "Targets CSV was read successfully, but it contains no data rows.\n"
@@ -705,9 +711,8 @@ def parse_target_epochs(
 ) -> list[float | None]:
     """Read one optional observation epoch per target; an empty cell means none."""
     raw = target_dataframe[target_epoch_column]
-    epochs = pd.to_numeric(raw, errors="coerce")
-    present = raw.notna() & (raw.astype(str).str.strip() != "")
-    invalid = present & ~epochs.apply(lambda value: epoch_is_valid(float(value)))
+    epochs, text = column_numbers(raw, julian=True)
+    invalid = text | (epochs.notna() & ~epochs.apply(lambda value: epoch_is_valid(float(value))))
     if (invalid.any()):
         examples = ", ".join(
             f"{source_id}={value}"
@@ -1148,11 +1153,18 @@ def _warn_about_unconverted_sources(result, output_band: str) -> None:
     are already in the summary, so state them once, with the reason and the action
     that would fix it.
     """
+    total = int(result.summary.get("sources", 0))
+    missing = int(result.summary.get("status_counts", {}).get("missing_input", 0))
+    if (missing):
+        logger.warning(
+            "%d of %d sources lack a magnitude the conversion needs (for example BP or RP), so they "
+            "were not converted to %s and are left out of the contamination in that band.",
+            missing, total, output_band,
+        )
     uncovered = int(result.summary.get("status_counts", {}).get("colour_outside_valid_range", 0))
     if (uncovered == 0):
         return
 
-    total = int(result.summary.get("sources", 0))
     relation = (result.metadata.get("transformation") or {}).get("relation", "the published relation")
     detail = (
         f"{uncovered} of {total} sources fall outside the calibrated colour range of "
@@ -1975,11 +1987,15 @@ def save_query_metadata(
             "not_included": [
                 "spatially varying or asymmetric instrumental PSF convolution",
                 "detector pixel response",
-                "full SED integration or synthetic photometry beyond an optional colour-to-band ",
-                "conversion (blackbody through the band filter, or a published Gaia empirical relation)",
+                (
+                    "full SED integration or synthetic photometry beyond an optional colour-to-band "
+                    "conversion (blackbody through the band filter, or a published Gaia empirical relation)"
+                ),
                 "scattered-light or diffraction features not represented by the selected radial model",
-                "annual parallax, radial-velocity perspective acceleration, and proper-motion uncertainties "
-                "when positions are moved to an observation epoch",
+                (
+                    "annual parallax, radial-velocity perspective acceleration, and proper-motion uncertainties "
+                    "when positions are moved to an observation epoch"
+                ),
             ],
         },
         "photometric_conversion": conversion_metadata,

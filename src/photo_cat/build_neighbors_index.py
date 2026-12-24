@@ -108,7 +108,6 @@ Output
 All files listed above are created under out_dir.
 """
 
-import csv
 import re
 import os
 import sys
@@ -128,6 +127,7 @@ from .astrometry import (
     MAX_EPOCH_YEAR,
     MIN_EPOCH_YEAR,
     astrometry_manifest,
+    column_numbers,
     constant_epoch,
 )
 from .index_manifest import (
@@ -143,12 +143,24 @@ from .index_manifest import (
 )
 from .logger_setup import USE_COLOR, get_logger
 from .load_config import BuildConfig, load_config
-from .path_policy import ensure_directory, index_paths
+from .path_policy import (
+    check_csv_rows,
+    ensure_directory,
+    index_paths,
+    not_utf8_message,
+    separator_hint,
+)
+from .path_policy import read_csv_header as read_checked_csv_header
 from .photometry.conversion import GAIA_LIBRARY_CODES
 from .pipeline_display import ActivityBar, tqdm_options
 
 
 logger = get_logger(__name__)
+
+# No catalogued star is brighter than about -4.5 mag (Betelgeuse in K) or fainter
+# than about 30 mag; values outside are placeholders such as 99 or -9999.
+MIN_PLAUSIBLE_MAGNITUDE = -5.0
+MAX_PLAUSIBLE_MAGNITUDE = 35.0
 
 # Bold on / bold off. These compose with the yellow the log formatter already wraps
 # a warning in (they change intensity, not colour), so emphasis stays yellow.
@@ -234,14 +246,7 @@ def exclusive_build_lock(out_dir: str | Path) -> Iterator[None]:
 
 
 def read_csv_header(input_catalog: str) -> list[str]:
-    with open(input_catalog, "r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        try:
-            header = next(reader)
-        except StopIteration:
-            raise ValueError(f"Catalog CSV is empty: {input_catalog}")
-
-    return [str(column).strip() for column in header]
+    return read_checked_csv_header(input_catalog, "Catalog CSV")
 
 
 def validate_required_columns(input_catalog: str, required_columns: list[str]) -> None:
@@ -249,6 +254,7 @@ def validate_required_columns(input_catalog: str, required_columns: list[str]) -
     missing_columns = [column for column in required_columns if column not in header]
 
     if (not missing_columns):
+        check_csv_rows(input_catalog, "Catalog CSV", len(header))
         return
 
     case_matches = []
@@ -281,7 +287,7 @@ def validate_required_columns(input_catalog: str, required_columns: list[str]) -
     if (len(header) > 80):
         message += f"\n- ... and {len(header) - 80} more"
 
-    raise ValueError(message)
+    raise ValueError(message + separator_hint(header))
 
 
 def load_star_dataframe(
@@ -382,15 +388,31 @@ def load_star_dataframe(
             dtype={source_id_column: "object"},
             assume_missing=True
         )
-        with ActivityBar("[loading catalog with Dask]"):
-            star_dataframe = star_input_catalog.compute()
+        try:
+            with ActivityBar("[loading catalog with Dask]"):
+                star_dataframe = star_input_catalog.compute()
+        except UnicodeDecodeError as error:
+            raise ValueError(not_utf8_message(input_catalog, "Catalog CSV")) from error
+        except ValueError as error:
+            if ("Mismatched dtypes" not in str(error)):
+                raise
+            # Dask guesses column types from the start of the file; text further down breaks that guess.
+            raise ValueError(
+                "Catalog CSV has text in a numeric column after the first rows, which Dask cannot read. "
+                "Fix those cells (numbers with a dot as the decimal separator, or empty), or set "
+                "use_dask to false: the pandas reader drops such rows with a warning.\n\n"
+                + str(error)
+            ) from error
     else:
-        with ActivityBar("[loading catalog with Pandas]"):
-            star_dataframe = pd.read_csv(
-                input_catalog,
-                usecols=usecolumns,
-                dtype={source_id_column: "object"}
-            )
+        try:
+            with ActivityBar("[loading catalog with Pandas]"):
+                star_dataframe = pd.read_csv(
+                    input_catalog,
+                    usecols=usecolumns,
+                    dtype={source_id_column: "object"}
+                )
+        except UnicodeDecodeError as error:
+            raise ValueError(not_utf8_message(input_catalog, "Catalog CSV")) from error
 
     star_dataframe = star_dataframe.rename(
         columns={
@@ -434,7 +456,11 @@ def load_star_dataframe(
     numeric_columns = ["ra", "dec", "phot_g_mean_mag", *band_numeric_columns]
     numeric_errors = []
     for column in numeric_columns:
-        star_dataframe[column] = pd.to_numeric(star_dataframe[column], errors="coerce")
+        # Required columns: rows that end up NaN are dropped below, with a warning.
+        values, text = column_numbers(star_dataframe[column])
+        if (column in band_numeric_columns):
+            values = warn_unusable_optional_values(star_dataframe, column, values, text, magnitude=True)
+        star_dataframe[column] = values
         if (star_dataframe[column].isna().all()):
             numeric_errors.append(column)
 
@@ -453,15 +479,17 @@ def load_star_dataframe(
     for parameter in stellar_parameter_columns:
         parameter_column = f"parameter_{safe_band_name(parameter)}"
         if (parameter.startswith("libname")):
-            star_dataframe[parameter_column] = (
-                star_dataframe[parameter_column]
-                .astype("string")
-                .str.strip()
-                .str.upper()
-                .map(GAIA_LIBRARY_CODES)
+            names = star_dataframe[parameter_column].astype("string").str.strip().str.upper()
+            codes = pd.to_numeric(names.map(GAIA_LIBRARY_CODES), errors="coerce").astype(np.float64)
+            unknown = names.notna() & (names != "") & codes.isna()
+            star_dataframe[parameter_column] = warn_unusable_optional_values(
+                star_dataframe, parameter_column, codes, unknown,
+                problem=f"a library name other than {', '.join(sorted(GAIA_LIBRARY_CODES))}",
             )
-        star_dataframe[parameter_column] = pd.to_numeric(
-            star_dataframe[parameter_column], errors="coerce"
+            continue
+        values, text = column_numbers(star_dataframe[parameter_column])
+        star_dataframe[parameter_column] = warn_unusable_optional_values(
+            star_dataframe, parameter_column, values, text
         )
 
     # Drop rows missing mandatory fields and normalize IDs to strings. The warning
@@ -518,7 +546,9 @@ def load_star_dataframe(
     ).all(axis=1)
     ra_in_range = (ra_values >= 0.0) & (ra_values < 360.0)
     dec_in_range = (dec_values >= -90.0) & (dec_values <= 90.0)
-    valid_rows = finite_rows & ra_in_range & dec_in_range
+    g_values = final_star_dataframe["phot_g_mean_mag"].to_numpy(dtype=np.float64)
+    g_in_range = (g_values >= MIN_PLAUSIBLE_MAGNITUDE) & (g_values <= MAX_PLAUSIBLE_MAGNITUDE)
+    valid_rows = finite_rows & ra_in_range & dec_in_range & g_in_range
     invalid_mask = ~valid_rows
     invalid_coordinate_count = int(invalid_mask.sum())
     if (invalid_coordinate_count):
@@ -529,6 +559,11 @@ def load_star_dataframe(
                 ("non-finite RA/Dec/magnitude", ~finite_rows),
                 ("RA outside [0, 360)", finite_rows & ~ra_in_range),
                 ("Dec outside [-90, 90]", finite_rows & ~dec_in_range),
+                (
+                    f"magnitude outside [{MIN_PLAUSIBLE_MAGNITUDE:g}, {MAX_PLAUSIBLE_MAGNITUDE:g}], "
+                    "a placeholder such as 99 or -9999",
+                    finite_rows & ~g_in_range,
+                ),
             )
             if bool(mask.any())
         }
@@ -544,7 +579,7 @@ def load_star_dataframe(
     if (final_star_dataframe.empty):
         raise ValueError(
             "No valid catalog rows remain after coordinate validation. "
-            "RA must be in [0, 360), Dec in [-90, 90], and magnitudes must be finite."
+            "RA must be in [0, 360), Dec in [-90, 90], and magnitudes must be finite and between -5 and 35."
         )
 
     duplicate_ids = final_star_dataframe["source_id"].duplicated(keep=False)
@@ -592,21 +627,75 @@ def load_star_dataframe(
     return final_star_dataframe
 
 
+def warn_unusable_optional_values(
+    star_dataframe: pd.DataFrame,
+    column: str,
+    values: pd.Series,
+    unusable: pd.Series,
+    problem: str = "text instead of a number",
+    magnitude: bool = False,
+) -> pd.Series:
+    """Treat unusable optional values (text, infinity, placeholder magnitudes) as missing, and say so."""
+    infinite = np.isinf(values)
+    implausible = (
+        ((values < MIN_PLAUSIBLE_MAGNITUDE) | (values > MAX_PLAUSIBLE_MAGNITUDE)) & ~infinite
+        if (magnitude) else pd.Series(False, index=values.index)
+    )
+    checks = (
+        (unusable, problem),
+        (infinite, "an infinite value"),
+        (implausible, f"a magnitude outside {MIN_PLAUSIBLE_MAGNITUDE:g} to {MAX_PLAUSIBLE_MAGNITUDE:g} "
+                      "(a placeholder such as 99 or -9999)"),
+    )
+    for mask, what in checks:
+        if (mask.any()):
+            examples = ", ".join(
+                f"{source_id}={value!r}"
+                for source_id, value in zip(
+                    star_dataframe.loc[mask, "source_id"].astype(str).head(5),
+                    star_dataframe.loc[mask, column].head(5),
+                )
+            )
+            logger.warning(
+                "%d catalog row(s) have %s in %s; it is treated as missing. Examples: %s",
+                int(mask.sum()), what, column, examples,
+            )
+    return values.where(~(infinite | implausible))
+
+
 def validate_astrometry(final_star_dataframe: pd.DataFrame, astrometry_columns: dict[str, str]) -> None:
     """Coerce proper motions to numbers and reject values in the wrong units.
 
     A missing proper motion or epoch is allowed per row (for example Gaia two-parameter
     solutions): that source simply keeps its catalogue position at every epoch.
     """
-    for key in astrometry_columns:
-        column = f"astrometry_{key}"
-        final_star_dataframe[column] = pd.to_numeric(final_star_dataframe[column], errors="coerce").astype(np.float64)
-
     def examples(mask: pd.Series) -> str:
         return ", ".join(final_star_dataframe.loc[mask, "source_id"].astype(str).head(8))
 
-    total = np.hypot(final_star_dataframe["astrometry_pmra"], final_star_dataframe["astrometry_pmdec"])
-    too_fast = total > MAX_PROPER_MOTION_MAS_YR
+    for key in astrometry_columns:
+        column = f"astrometry_{key}"
+        raw = final_star_dataframe[column]
+        numbers, text = column_numbers(raw, julian=(key == "ref_epoch"))
+        if (text.any()):
+            shown = ", ".join(
+                f"{source_id}={value!r}"
+                for source_id, value in zip(
+                    final_star_dataframe.loc[text, "source_id"].astype(str).head(8),
+                    raw[text].head(8),
+                )
+            )
+            raise ValueError(
+                f"{int(text.sum())} catalog row(s) have text instead of a number in {key} "
+                f"(column {astrometry_columns[key]}). Use a dot as the decimal separator and leave "
+                f"the cell empty when the value is unknown. Examples: {shown}"
+            )
+        final_star_dataframe[column] = numbers
+
+    pmra = final_star_dataframe["astrometry_pmra"]
+    pmdec = final_star_dataframe["astrometry_pmdec"]
+    total = np.hypot(pmra, pmdec)
+    # A lone pmra or pmdec is not used, but a value in the wrong units still means a wrong column.
+    too_fast = np.hypot(pmra.fillna(0.0), pmdec.fillna(0.0)) > MAX_PROPER_MOTION_MAS_YR
     if (too_fast.any()):
         raise ValueError(
             f"{int(too_fast.sum())} catalog row(s) have a total proper motion above "
@@ -630,7 +719,7 @@ def validate_astrometry(final_star_dataframe: pd.DataFrame, astrometry_columns: 
         )
     if (static.any()):
         logger.warning(
-            "%d catalog row(s) have no proper motion or reference epoch; they keep their "
+            "%d catalog row(s) lack pmra, pmdec, or ref_epoch; they keep their "
             "catalogue position at every observation epoch.",
             int(static.sum()),
         )

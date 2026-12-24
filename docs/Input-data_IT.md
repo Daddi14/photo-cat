@@ -59,6 +59,30 @@ I nomi delle colonne sono case-sensitive. Devono corrispondere esattamente all�
 
 Se il tuo catalogo usa nomi diversi, configurali nella configurazione grafica prima di eseguire la pipeline.
 
+## Come PHOTO-CAT controlla i file
+
+Entrambi i file CSV devono essere testo UTF-8, separati da virgole, con il punto
+come separatore decimale. PHOTO-CAT li controlla prima di usarli:
+
+- Una riga con più o meno campi dell'header interrompe l'esecuzione e viene
+  mostrata. Di solito indica una virgola decimale (`12,5`) o una virgola dentro un
+  valore senza virgolette, che altrimenti sposterebbe il resto della riga nelle
+  colonne sbagliate.
+- Un file salvato con un'altra codifica, o separato da punti e virgola o
+  tabulazioni, interrompe l'esecuzione con le istruzioni per salvarlo di nuovo come
+  CSV UTF-8.
+- Una riga del catalogo con RA, Dec o magnitudine mancanti, testuali o fuori
+  intervallo viene scartata con un avviso che indica il numero di riga. Le
+  magnitudini fuori da -5 a 35 sono fuori intervallo: sono segnaposto come 99 o
+  -9999, che altrimenti dominerebbero la contaminazione.
+- Testo, infiniti o magnitudini segnaposto nelle colonne facoltative (bande extra,
+  parametri stellari) vengono trattati come mancanti, con un avviso che indica le
+  righe.
+- Gli ID dei target vengono letti come testo, quindi una cella vuota non trasforma
+  più `2` in `2.0`.
+- Le impostazioni sconosciute in `config.yaml`, di solito errori di battitura,
+  vengono elencate in un avviso.
+
 ## File di esempio
 
 La cartella `data/` include piccoli file di esempio:

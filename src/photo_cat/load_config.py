@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import math
 import os
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,53 @@ ROOT_CONFIG_PATH = PROJECT_DIR / "config.yaml"
 BUILD_SECTION = "build_neighbors_index"
 QUERY_SECTION = "query_contamination_from_index"
 EXECUTION_SECTION = "execution"
+
+logger = logging.getLogger(__name__)
+
+# Every key PHOTO-CAT reads, by section. Any other key is most likely a typo
+# (max_radius_arsec) that would otherwise be ignored without a word.
+KNOWN_CONFIG_KEYS: dict[str, frozenset[str]] = {
+    "": frozenset({"interface", BUILD_SECTION, QUERY_SECTION, EXECUTION_SECTION}),
+    "interface": frozenset({"language"}),
+    BUILD_SECTION: frozenset({"io", "settings"}),
+    f"{BUILD_SECTION}.io": frozenset({
+        "input_catalog", "out_dir", "usecolumns", "columns", "magnitude_columns",
+        "stellar_parameter_columns", "phoenix_parameter_columns", "astrometry_columns",
+    }),
+    f"{BUILD_SECTION}.io.columns": frozenset({"source_id", "ra", "dec", "phot_g_mean_mag"}),
+    f"{BUILD_SECTION}.settings": frozenset({
+        "use_dask", "calculate_separations", "max_radius_arcsec", "chunk_size", "buffer_flush_interval",
+    }),
+    QUERY_SECTION: frozenset({"io", "settings"}),
+    f"{QUERY_SECTION}.io": frozenset({
+        "INDEX_DIR", "TARGETS_INPUT", "targets", "target_source_id_column", "target_epoch_column",
+    }),
+    f"{QUERY_SECTION}.settings": frozenset({
+        "field_of_view_arcsec", "delta_mag", "include_missing_targets", "observation_epoch",
+        "contamination_bands", "photometric_conversion", "contamination_model",
+    }),
+    f"{QUERY_SECTION}.settings.contamination_model": frozenset({"mode", "gaussian_fwhm_arcsec", "influence_sigma"}),
+    f"{QUERY_SECTION}.settings.photometric_conversion": frozenset({
+        "output_band", "conversion_method", "catalog", "filter_file", "phoenix_grid_path",
+        "phoenix_grid", "grid_path", "apply_extinction", "extinction_rv",
+    }),
+    EXECUTION_SECTION: frozenset({"run_build", "run_query", "replace_running_pipeline"}),
+}
+
+
+def unknown_config_keys(data: Any, path: str = "") -> list[str]:
+    """Return the dotted paths of keys PHOTO-CAT does not read."""
+    allowed = KNOWN_CONFIG_KEYS.get(path)
+    if (allowed is None or not isinstance(data, dict)):
+        return []
+    unknown: list[str] = []
+    for key, value in data.items():
+        dotted = f"{path}.{key}" if path else str(key)
+        if (key in allowed):
+            unknown.extend(unknown_config_keys(value, dotted))
+        else:
+            unknown.append(dotted)
+    return unknown
 
 
 @dataclass(frozen=True)
@@ -178,6 +226,8 @@ class ConfigurationDocument:
     def section(self, section: str) -> dict[str, Any]:
         """Return an isolated copy of one supported configuration section."""
         if (section not in self.data):
+            if (section in KNOWN_CONFIG_KEYS[""]):
+                raise ValueError(f"config.yaml has no {section} section. Add it, or recreate config.yaml with the GUI.")
             raise ValueError(f"Unknown configuration section: {section}")
 
         return copy.deepcopy(require_mapping(self.data[section], f"Configuration section {section}"))
@@ -223,7 +273,15 @@ def read_config_file(config_path: Path) -> dict[str, Any]:
 def load_configuration_document(config_path: str | Path | None = None) -> ConfigurationDocument:
     """Load one YAML document without validating inputs or creating output folders."""
     resolved_path = resolve_config_path(config_path)
-    return ConfigurationDocument(resolved_path, read_config_file(resolved_path))
+    data = read_config_file(resolved_path)
+    unknown = unknown_config_keys(data)
+    if (unknown):
+        logger.warning(
+            "config.yaml contains setting(s) PHOTO-CAT does not use, so they have no effect; "
+            "check them for typos: %s",
+            ", ".join(unknown),
+        )
+    return ConfigurationDocument(resolved_path, data)
 
 
 def require_mapping(value: Any, label: str) -> dict[str, Any]:
@@ -237,12 +295,20 @@ def require_mapping(value: Any, label: str) -> dict[str, Any]:
     return value
 
 
+def reject_non_text(value: Any, label: str) -> None:
+    """str() would turn true, [a, b], or .nan into a plausible-looking name or folder."""
+    if (isinstance(value, (bool, list, tuple, dict, set)) or (isinstance(value, float) and not math.isfinite(value))):
+        raise ValueError(f"{label} must be a single name or path, not {value!r}.")
+
+
 def require_text(value: Any, label: str, default: str | None = None) -> str:
     """Return a non-empty text configuration value."""
     if (value is None):
         if (default is None):
             raise ValueError(f"{label} cannot be empty.")
         value = default
+
+    reject_non_text(value, label)
 
     text = str(value).strip()
     if (text == ""):
@@ -281,6 +347,9 @@ def parse_float(
     """Parse a finite numeric setting and optionally enforce a lower bound."""
     if (value is None):
         return default
+
+    if (isinstance(value, bool)):
+        raise ValueError(f"{label} must be a number, not {value}.")
 
     try:
         result = float(value)
@@ -325,15 +394,16 @@ def parse_positive_int(value: Any, label: str, default: int) -> int:
     return result
 
 
-def resolve_path(path_value: str | None, config_dir: Path) -> str | None:
+def resolve_path(path_value: str | None, config_dir: Path, label: str = "A path setting") -> str | None:
     """Resolve a user path relative to the directory containing ``config.yaml``."""
+    reject_non_text(path_value, label)
     resolved_path = resolve_user_path(path_value, config_dir)
     return (None if (resolved_path is None) else str(resolved_path))
 
 
 def resolve_required_path(path_value: str | None, label: str, config_dir: Path) -> str:
     """Resolve a required path without touching the filesystem beyond path normalization."""
-    resolved_path = resolve_path(path_value, config_dir)
+    resolved_path = resolve_path(path_value, config_dir, label)
     if (resolved_path is None):
         raise ValueError(f"{label} cannot be empty.")
 
@@ -403,8 +473,16 @@ def parse_astrometry_columns(value: Any, label: str) -> dict[str, str]:
             "Set ref_epoch to a column name or to one Julian year such as 2016.0 (Gaia DR3)."
         )
     fixed_epoch = constant_epoch(columns["ref_epoch"])
+    if (fixed_epoch is None and constant_epoch(columns["ref_epoch"].replace(",", ".")) is not None):
+        raise ValueError(
+            f"{label}.ref_epoch {columns['ref_epoch']!r} looks like a year with a decimal comma; "
+            "write it with a dot, for example 2016.0."
+        )
     if (fixed_epoch is not None):
         columns["ref_epoch"] = repr(parse_epoch(fixed_epoch, f"{label}.ref_epoch"))
+    read_columns = [columns["pmra"], columns["pmdec"]] + ([] if (fixed_epoch is not None) else [columns["ref_epoch"]])
+    if (len(set(read_columns)) != len(read_columns)):
+        raise ValueError(f"{label} must name a different catalog column for each of pmra, pmdec, and ref_epoch.")
     return {key: columns[key] for key in ASTROMETRY_KEYS}
 
 
@@ -526,7 +604,9 @@ def parse_photometric_conversion(
             f"must be one of: {available}."
         )
 
-    filter_file = resolve_path(conversion.get("filter_file"), config_dir)
+    filter_file = resolve_path(
+        conversion.get("filter_file"), config_dir, f"{QUERY_SECTION}.settings.photometric_conversion.filter_file"
+    )
     if (normalized_band_key(output_band) == "custom" and filter_file is None):
         raise ValueError(
             "query_contamination_from_index.settings.photometric_conversion.filter_file "
@@ -542,7 +622,9 @@ def parse_photometric_conversion(
     if grid_value is None:
         # Accept concise spellings used by early development configurations.
         grid_value = conversion.get("phoenix_grid", conversion.get("grid_path"))
-    phoenix_grid_path = resolve_path(grid_value, config_dir)
+    phoenix_grid_path = resolve_path(
+        grid_value, config_dir, f"{QUERY_SECTION}.settings.photometric_conversion.phoenix_grid_path"
+    )
     apply_extinction = parse_bool(
         conversion.get("apply_extinction"),
         f"{QUERY_SECTION}.settings.photometric_conversion.apply_extinction",
@@ -608,6 +690,15 @@ def load_build_config(section_config: dict[str, Any], config_dir: Path) -> Build
     )
     usecolumns = [source_id_column, ra_column, dec_column, phot_g_mean_mag_column]
     validate_columns(usecolumns)
+    reused = sorted(
+        {column for key, column in astrometry_columns.items() if (key != "ref_epoch" or constant_epoch(column) is None)}
+        & (set(usecolumns) | set(magnitude_columns.values()) | set(stellar_parameter_columns.values()))
+    )
+    if (reused):
+        raise ValueError(
+            f"{BUILD_SECTION}.io.astrometry_columns reuses catalog column(s) already mapped to another "
+            f"quantity: {', '.join(reused)}. Map pmra, pmdec, and ref_epoch to their own columns."
+        )
 
     return BuildConfig(
         input_catalog=resolve_required_path(
@@ -665,7 +756,7 @@ def load_query_config(section_config: dict[str, Any], config_dir: Path) -> Query
     io = require_mapping(section_config.get("io"), f"{QUERY_SECTION}.io")
     settings = require_mapping(section_config.get("settings"), f"{QUERY_SECTION}.settings")
 
-    targets_input = resolve_path(io.get("TARGETS_INPUT"), config_dir)
+    targets_input = resolve_path(io.get("TARGETS_INPUT"), config_dir, f"{QUERY_SECTION}.io.TARGETS_INPUT")
     targets = io.get("targets") or []
     if (not isinstance(targets, list)):
         raise ValueError("query_contamination_from_index.io.targets must be a list.")
@@ -681,7 +772,7 @@ def load_query_config(section_config: dict[str, Any], config_dir: Path) -> Query
         exclusive_minimum=True,
         maximum=648000.0,
     )
-    return QueryConfig(
+    config = QueryConfig(
         INDEX_DIR=resolve_required_path(io.get("INDEX_DIR"), "query_contamination_from_index.io.INDEX_DIR", config_dir),
         TARGETS_INPUT=targets_input,
         field_of_view_arcsec=aperture_radius_arcsec,
@@ -689,6 +780,8 @@ def load_query_config(section_config: dict[str, Any], config_dir: Path) -> Query
             settings.get("delta_mag"),
             "query_contamination_from_index.settings.delta_mag",
             5.0,
+            minimum=-100.0,
+            maximum=100.0,
         ),
         targets=copy.deepcopy(targets),
         target_source_id_column=require_text(
@@ -713,6 +806,12 @@ def load_query_config(section_config: dict[str, Any], config_dir: Path) -> Query
             else require_text(io.get("target_epoch_column"), f"{QUERY_SECTION}.io.target_epoch_column")
         ),
     )
+    if (config.target_epoch_column is not None and config.target_epoch_column == config.target_source_id_column):
+        raise ValueError(
+            f"{QUERY_SECTION}.io.target_epoch_column must differ from target_source_id_column "
+            f"({config.target_source_id_column}): it names the column holding each target's observation epoch."
+        )
+    return config
 
 
 def validate_query_config_runtime(config: QueryConfig) -> QueryConfig:
