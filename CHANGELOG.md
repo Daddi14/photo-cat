@@ -10,6 +10,8 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-24
+
 ### Added
 
 - Epochs can be written as `J2016.0` in `ref_epoch`, `observation_epoch`, and the
@@ -253,7 +255,8 @@ Releases before 3.0.0 are documented in the
   `bandpass_transformed_band` and the `*_transformed` flux aliases are replaced
   by the conversion fields and the `*_converted` flux fractions.
 
-[Unreleased]: https://github.com/Daddi14/photo-cat/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/Daddi14/photo-cat/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/Daddi14/photo-cat/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/Daddi14/photo-cat/compare/v4.0.2...v5.0.0
 [4.0.2]: https://github.com/Daddi14/photo-cat/compare/v4.0.1...v4.0.2
 [4.0.1]: https://github.com/Daddi14/photo-cat/compare/v4.0.0...v4.0.1
