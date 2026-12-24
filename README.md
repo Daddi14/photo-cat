@@ -89,7 +89,7 @@ Column names must match the CSV header exactly; change them in the interface if 
 
 ## Model scope
 
-The current 5.1.0 model estimates contamination from **catalogue magnitudes** inside a **circular aperture**.
+The current 5.1.1 model estimates contamination from **catalogue magnitudes** inside a **circular aperture**.
 
 - **Included:** neighbours that pass the magnitude-contrast cut; optional Gaussian PSF weighting, which also counts the flux spilled in by sources centred outside the aperture; optional conversion into another band; optional proper motions to the observation epoch.
 - **Not included:** spatially varying or asymmetric PSFs, detector pixels, scattered light, and parallax.

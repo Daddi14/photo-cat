@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use PHOTO-CAT in published work, please cite the accompanying paper (preferred-citation) and this software."
 title: "PHOTO-CAT: Photometric Contamination Analyzer Tool"
-version: "5.1.0"
+version: "5.1.1"
 date-released: "2026-12-24"
 type: software
 authors:
