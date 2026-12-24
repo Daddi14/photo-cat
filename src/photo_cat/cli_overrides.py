@@ -88,6 +88,7 @@ OVERRIDE_PATHS: dict[str, tuple[str, ...]] = {
     "phot_g_mean_mag_column": ("build_neighbors_index", "io", "columns", "phot_g_mean_mag"),
     "magnitude_columns": ("build_neighbors_index", "io", "magnitude_columns"),
     "stellar_parameter_columns": ("build_neighbors_index", "io", "stellar_parameter_columns"),
+    "astrometry_columns": ("build_neighbors_index", "io", "astrometry_columns"),
     "use_dask": ("build_neighbors_index", "settings", "use_dask"),
     "calculate_separations": ("build_neighbors_index", "settings", "calculate_separations"),
     "max_radius_arcsec": ("build_neighbors_index", "settings", "max_radius_arcsec"),
@@ -99,6 +100,8 @@ OVERRIDE_PATHS: dict[str, tuple[str, ...]] = {
     "target_source_id_column": ("query_contamination_from_index", "io", "target_source_id_column"),
     "field_of_view_arcsec": ("query_contamination_from_index", "settings", "field_of_view_arcsec"),
     "delta_mag": ("query_contamination_from_index", "settings", "delta_mag"),
+    "observation_epoch": ("query_contamination_from_index", "settings", "observation_epoch"),
+    "target_epoch_column": ("query_contamination_from_index", "io", "target_epoch_column"),
     "include_missing_targets": ("query_contamination_from_index", "settings", "include_missing_targets"),
     "contamination_bands": ("query_contamination_from_index", "settings", "contamination_bands"),
     "output_band": ("query_contamination_from_index", "settings", "photometric_conversion", "output_band"),
@@ -209,7 +212,7 @@ def collect_overrides(args: Any) -> dict[str, Any]:
             value = parse_targets(value)
         elif (name == "contamination_bands"):
             value = parse_csv_list(value)
-        elif (name in {"magnitude_columns", "stellar_parameter_columns"}):
+        elif (name in {"magnitude_columns", "stellar_parameter_columns", "astrometry_columns"}):
             value = parse_key_value_list(value)
         elif (name in PATH_OVERRIDE_NAMES):
             value = resolve_cli_path(value)

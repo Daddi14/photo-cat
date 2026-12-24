@@ -79,6 +79,10 @@ For each target source_id (real external ID, numeric or string):
                                 * ra, dec
                                 * magnitude, magnitude_band, magnitude_source
                                 * sep_arcsec
+    - observation_epoch, ref_epoch, pmra, pmdec
+                           : only in a query with an observation epoch; the
+                             coordinates and separations above are then given
+                             at observation_epoch (null: catalogue positions)
 
 Inputs (from config_and_run_new)
 --------------------------------
@@ -131,7 +135,7 @@ Output
 import csv
 import os
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Literal, Optional, overload
@@ -141,6 +145,7 @@ import pandas as pd
 from scipy.stats import ncx2
 
 from . import __version__
+from .astrometry import ProperMotions, epoch_is_valid, load_proper_motions
 from .photometry.catalogs import resolve_catalog
 from .photometry.conversion import (
     STATUS_MISSING_INPUT,
@@ -320,6 +325,7 @@ class TargetRequest:
     source_id: str
     internal_id: int | None
     status: str
+    observation_epoch: float | None = None
 
 
 def validate_index_directory(index_dir: str) -> IndexPaths:
@@ -332,6 +338,12 @@ def prepare_query_runtime(config: QueryConfig) -> QueryRuntimePlan:
     paths = validate_index_directory(config.INDEX_DIR)
     manifest = load_index_manifest(paths.manifest)
     validate_index_structure(paths, manifest)
+    if (config.uses_proper_motions and manifest.astrometry is None):
+        raise ValueError(
+            "An observation epoch was requested, but this index has no proper motions.\n\n"
+            "Rebuild the index with astrometry_columns (pmra, pmdec, ref_epoch), or remove "
+            "observation_epoch and target_epoch_column from the query settings."
+        )
     influence_radius = config.effective_influence_radius_arcsec
     if (influence_radius > manifest.max_radius_arcsec):
         logger.info(
@@ -480,6 +492,8 @@ def load_catalog_arrays(
     targets: Optional[list] = ...,
     target_source_id_column: str = ...,
     return_target_requests: Literal[False] = ...,
+    *,
+    target_epoch_column: Optional[str] = ...,
 ) -> _CatalogArrays:
     """Return the six catalogue arrays, without the resolved target requests."""
 
@@ -492,6 +506,7 @@ def load_catalog_arrays(
     target_source_id_column: str = ...,
     *,
     return_target_requests: Literal[True],
+    target_epoch_column: Optional[str] = ...,
 ) -> _CatalogArraysWithRequests:
     """Return the six catalogue arrays followed by the resolved target requests."""
 
@@ -502,6 +517,8 @@ def load_catalog_arrays(
     targets: Optional[list] = None,
     target_source_id_column: str = "source_id",
     return_target_requests: bool = False,
+    *,
+    target_epoch_column: Optional[str] = None,
 ) -> _CatalogArrays | _CatalogArraysWithRequests:
     """
     Low-memory loader for index arrays and target IDs.
@@ -601,16 +618,26 @@ def load_catalog_arrays(
     logger.info(f"Prepared numeric mapping for {numeric_real_ids_sorted.size:,} real IDs.")
 
     # --- Load target list (real IDs as strings) ---
+    target_epochs: list[float | None] | None = None
     if TARGETS_INPUT is not None:
         validate_target_column(TARGETS_INPUT, target_source_id_column)
-        target_dataframe = pd.read_csv(TARGETS_INPUT, usecols=[target_source_id_column])
+        target_columns = [target_source_id_column]
+        if (target_epoch_column is not None):
+            validate_target_column(TARGETS_INPUT, target_epoch_column)
+            target_columns.append(target_epoch_column)
+        target_dataframe = pd.read_csv(TARGETS_INPUT, usecols=list(dict.fromkeys(target_columns)))
         if (len(target_dataframe) == 0):
             raise ValueError(
                 "Targets CSV was read successfully, but it contains no data rows.\n"
                 "Add at least one target source_id row, or use Manual targets in the GUI."
             )
-        targets_real = target_dataframe[target_source_id_column].dropna().astype(str).tolist()
+        target_dataframe = target_dataframe.dropna(subset=[target_source_id_column])
+        targets_real = target_dataframe[target_source_id_column].astype(str).tolist()
+        if (target_epoch_column is not None):
+            target_epochs = parse_target_epochs(target_dataframe, target_source_id_column, target_epoch_column)
     elif targets is not None:
+        if (target_epoch_column is not None):
+            logger.warning("target_epoch_column applies only to a Targets CSV; manual targets use observation_epoch.")
         targets_real = [str(t) for t in targets if (str(t).strip() != "")]
     else:
         raise ValueError("No targets provided. Set TARGETS_INPUT path or the 'targets' list in the config.")
@@ -627,6 +654,11 @@ def load_catalog_arrays(
         numeric_real_ids_sorted,
         numeric_internal_ids_sorted,
     )
+    if (target_epochs is not None):
+        target_requests = [
+            replace(request, observation_epoch=epoch)
+            for request, epoch in zip(target_requests, target_epochs)
+        ]
     targets_internal = [request.internal_id for request in target_requests if request.internal_id is not None]
     invalid_targets = [request.source_id for request in target_requests if request.status == "invalid_target_id"]
     missing_targets = [request.source_id for request in target_requests if request.status == "missing_from_index"]
@@ -664,6 +696,31 @@ def load_catalog_arrays(
         return ra, dec, gmag, real_ids_int, internal_to_special_name, targets_internal, target_requests
 
     return ra, dec, gmag, real_ids_int, internal_to_special_name, targets_internal
+
+
+def parse_target_epochs(
+    target_dataframe: pd.DataFrame,
+    target_source_id_column: str,
+    target_epoch_column: str,
+) -> list[float | None]:
+    """Read one optional observation epoch per target; an empty cell means none."""
+    raw = target_dataframe[target_epoch_column]
+    epochs = pd.to_numeric(raw, errors="coerce")
+    present = raw.notna() & (raw.astype(str).str.strip() != "")
+    invalid = present & ~epochs.apply(lambda value: epoch_is_valid(float(value)))
+    if (invalid.any()):
+        examples = ", ".join(
+            f"{source_id}={value}"
+            for source_id, value in zip(
+                target_dataframe.loc[invalid, target_source_id_column].astype(str).head(8),
+                raw[invalid].astype(str).head(8),
+            )
+        )
+        raise ValueError(
+            f"Targets CSV column {target_epoch_column} must hold decimal Julian years such as 2029.5 "
+            f"(not MJD or JD); leave a cell empty to use observation_epoch. Invalid values: {examples}"
+        )
+    return [float(value) if np.isfinite(value) else None for value in epochs.to_numpy(dtype=np.float64)]
 
 
 # --- Helper: on-sphere separation in arcsec ------------------------------------
@@ -1194,15 +1251,19 @@ def build_contaminant_records(
     contaminant_magnitudes: np.ndarray,
     contaminant_separations: np.ndarray,
     selected_mask: np.ndarray,
-    ra: np.ndarray,
-    dec: np.ndarray,
+    contaminant_ra: np.ndarray,
+    contaminant_dec: np.ndarray,
     real_ids_int: np.ndarray,
     internal_to_special_name: dict[int, str],
     aperture_location: str | None = None,
     magnitude_arrays: dict[str, np.ndarray] | None = None,
     reference: ReferenceBandContext | None = None,
 ) -> list[dict]:
-    """Build public contaminant records from selected catalogue positions."""
+    """Build public contaminant records from selected catalogue positions.
+
+    ``contaminant_ra``/``contaminant_dec`` are aligned with ``contaminant_indices``,
+    so they can hold positions already moved to an observation epoch.
+    """
     contaminants: list[dict] = []
     reference = reference or ReferenceBandContext(
         reference_band="gaia_g",
@@ -1221,8 +1282,8 @@ def build_contaminant_records(
                     real_ids_int,
                     internal_to_special_name,
                 ),
-                ra=float(ra[catalogue_index]),
-                dec=float(dec[catalogue_index]),
+                ra=float(contaminant_ra[local_index]),
+                dec=float(contaminant_dec[local_index]),
                 magnitude=(magnitude if np.isfinite(magnitude) else None),
                 magnitude_band=reference.reference_band,
                 magnitude_source=reference.magnitude_source,
@@ -1262,7 +1323,7 @@ def make_influence_neighbor_provider(
     ra: np.ndarray,
     dec: np.ndarray,
     influence_radius_arcsec: float,
-) -> Callable[[int], np.ndarray]:
+) -> Callable[..., np.ndarray]:
     """Return a per-target neighbour search out to a query-time influence radius.
 
     Neighbours are recomputed directly against the full catalogue positions for each
@@ -1279,9 +1340,10 @@ def make_influence_neighbor_provider(
     # band is provably outside the radius: the filter is exact, not an approximation.
     dec_order = np.argsort(dec_all, kind="stable")
     dec_sorted = dec_all[dec_order]
-    radius_deg = influence_radius_arcsec / 3600.0
 
-    def provider(internal_target: int) -> np.ndarray:
+    def provider(internal_target: int, radius_arcsec: float | None = None) -> np.ndarray:
+        search_radius = influence_radius_arcsec if (radius_arcsec is None) else radius_arcsec
+        radius_deg = search_radius / 3600.0
         target_index = internal_target - 1
         target_ra = float(ra_all[target_index])
         target_dec = float(dec_all[target_index])
@@ -1293,10 +1355,96 @@ def make_influence_neighbor_provider(
             return np.empty(0, dtype=np.int64)
 
         separations = separation_arcsec(target_ra, target_dec, ra_all[candidates], dec_all[candidates])
-        within = candidates[separations <= influence_radius_arcsec]
+        within = candidates[separations <= search_radius]
         return (within[within != target_index] + 1).astype(np.int64)
 
     return provider
+
+
+# Minimum distance, in arcsec, between the influence radius and the radius actually
+# searched around a moving target. Only sources moving farther than this can come
+# from outside the searched circle, so a larger margin keeps that set small.
+PROPER_MOTION_SEARCH_MARGIN_ARCSEC = 30.0
+
+
+def epoch_neighbour_candidates(
+    targets_internal: list[int],
+    target_epochs: list[float | None],
+    offsets: np.ndarray,
+    neighbors_mm: np.ndarray,
+    ra: np.ndarray,
+    dec: np.ndarray,
+    proper_motions: ProperMotions,
+    build_radius_arcsec: float,
+    influence_radius_arcsec: float,
+) -> list[np.ndarray | None]:
+    """Return, for each target with an epoch, every source that can reach its influence radius.
+
+    Neighbours are stored at the catalogue positions. A source outside the searched
+    radius S at the catalogue epoch can end within the influence radius r at the
+    observation epoch only if the target and the source together move more than
+    S - r, so the stored neighbours plus the few sources that move faster than that
+    margin are a complete candidate list. The stored index (S = build radius) is used
+    whenever it leaves at least PROPER_MOTION_SEARCH_MARGIN_ARCSEC of margin; otherwise
+    that target is searched directly in the catalogue, as when the influence radius
+    exceeds the build radius. Targets without an epoch get None and keep the
+    standard path.
+    """
+    margin = PROPER_MOTION_SEARCH_MARGIN_ARCSEC
+    plans: list[tuple[int, int, float, float, float, bool]] = []
+    for position, (internal_target, epoch) in enumerate(zip(targets_internal, target_epochs)):
+        if (epoch is None):
+            continue
+        target_index = int(internal_target) - 1
+        target_motion = float(proper_motions.displacement(np.array([target_index]), epoch)[0])
+        slack = build_radius_arcsec - influence_radius_arcsec - target_motion
+        use_index = slack >= margin
+        plans.append((position, target_index, epoch, target_motion, slack if use_index else margin, use_index))
+
+    candidates: list[np.ndarray | None] = [None] * len(targets_internal)
+    if (not plans):
+        return candidates
+
+    # A source must move more than the slack to matter, and no source moves for longer
+    # than the widest catalogue-epoch interval, so its proper motion must exceed
+    # slack / interval. One streaming pass collects those few fast movers.
+    thresholds = [
+        slack / proper_motions.longest_interval(epoch) * 1000.0
+        for _, _, epoch, _, slack, _ in plans
+        if proper_motions.longest_interval(epoch) > 0.0
+    ]
+    fast_rows = (
+        proper_motions.faster_than(min(thresholds)) if thresholds else np.empty(0, dtype=np.int64)
+    )
+    # Read once, so each target only does arithmetic on the small fast-mover arrays.
+    fast_motion = ProperMotions(
+        pmra=np.asarray(proper_motions.pmra[fast_rows]),
+        pmdec=np.asarray(proper_motions.pmdec[fast_rows]),
+        ref_epoch=np.asarray(proper_motions.ref_epoch[fast_rows]),
+    )
+    all_fast = np.arange(fast_rows.size)
+    if (fast_rows.size):
+        logger.info("%d fast-moving source(s) are checked against every target with an epoch.", int(fast_rows.size))
+
+    provider = None
+    for position, target_index, epoch, target_motion, slack, use_index in plans:
+        if (use_index):
+            start, end = int(offsets[target_index]), int(offsets[target_index + 1])
+            base = np.asarray(neighbors_mm[start:end], dtype=np.int64) - 1
+        else:
+            if (provider is None):
+                logger.info(
+                    "The index build radius leaves less than %.0f arcsec of margin for moving sources; "
+                    "neighbours are searched in the catalogue for the affected targets.",
+                    margin,
+                )
+                provider = make_influence_neighbor_provider(ra, dec, influence_radius_arcsec)
+            base = provider(target_index + 1, influence_radius_arcsec + target_motion + margin) - 1
+        moving = fast_rows[fast_motion.displacement(all_fast, epoch) > slack]
+        rows = np.union1d(base, moving)
+        rows = rows[(rows >= 0) & (rows < ra.shape[0]) & (rows != target_index)]
+        candidates[position] = rows + 1
+    return candidates
 
 
 def process_target(
@@ -1316,12 +1464,18 @@ def process_target(
     influence_radius_arcsec: float | None = None,
     reference: ReferenceBandContext | None = None,
     neighbor_provider: Callable[[int], np.ndarray] | None = None,
+    observation_epoch: float | None = None,
+    proper_motions: ProperMotions | None = None,
 ) -> dict | None:
     """Evaluate one target while keeping numerical work separate from loop orchestration.
 
     When ``neighbor_provider`` is supplied, the target's neighbours are recomputed
     from the catalogue out to the influence radius instead of being read from the
     pre-built index, so the query is not capped at the index build radius.
+
+    With an ``observation_epoch`` and the index ``proper_motions``, the target and
+    every candidate are moved to that epoch before separations are measured, and the
+    reported positions are those at the observation epoch.
     """
     contamination_model = contamination_model or ContaminationModelConfig()
     magnitude_arrays = magnitude_arrays or {}
@@ -1362,8 +1516,13 @@ def process_target(
         band: (float(values[target_index]) if np.isfinite(values[target_index]) else None)
         for band, values in magnitude_arrays.items()
     }
-    target_ra = float(ra[target_index])
-    target_dec = float(dec[target_index])
+    propagate = observation_epoch is not None and proper_motions is not None
+    if (observation_epoch is not None and proper_motions is not None):
+        moved_ra, moved_dec = proper_motions.positions(ra, dec, np.array([target_index]), observation_epoch)
+        target_ra, target_dec = float(moved_ra[0]), float(moved_dec[0])
+    else:
+        target_ra = float(ra[target_index])
+        target_dec = float(dec[target_index])
     target_magnitude = float(reference_values[target_index])
     source_id = source_id_from_internal_id(internal_target, real_ids_int, internal_to_special_name)
 
@@ -1375,7 +1534,7 @@ def process_target(
         end = int(offsets[target_index + 1])
         neighbor_internal_ids = np.asarray(neighbors_mm[start:end], dtype=np.int64)
         stored_separations = (
-            None if (neighbor_separations_mm is None)
+            None if (neighbor_separations_mm is None or propagate)
             else np.asarray(neighbor_separations_mm[start:end], dtype=np.float64)
         )
 
@@ -1418,8 +1577,11 @@ def process_target(
             model_diagnostics=conversion_diagnostics(reference, target_index),
         )
 
-    contaminant_ra = ra[contaminant_indices]
-    contaminant_dec = dec[contaminant_indices]
+    if (observation_epoch is not None and proper_motions is not None):
+        contaminant_ra, contaminant_dec = proper_motions.positions(ra, dec, contaminant_indices, observation_epoch)
+    else:
+        contaminant_ra = np.asarray(ra[contaminant_indices], dtype=np.float64)
+        contaminant_dec = np.asarray(dec[contaminant_indices], dtype=np.float64)
     contaminant_magnitudes = np.asarray(reference_values[contaminant_indices], dtype=np.float64)
 
     if (stored_separations is None):
@@ -1510,8 +1672,8 @@ def process_target(
         contaminant_magnitudes,
         contaminant_separations,
         selected_mask,
-        ra,
-        dec,
+        contaminant_ra,
+        contaminant_dec,
         real_ids_int,
         internal_to_special_name,
         "inside",
@@ -1523,8 +1685,8 @@ def process_target(
         contaminant_magnitudes,
         contaminant_separations,
         outside_selected_mask,
-        ra,
-        dec,
+        contaminant_ra,
+        contaminant_dec,
         real_ids_int,
         internal_to_special_name,
         "outside",
@@ -1664,8 +1826,15 @@ def loop_over_targets(
     influence_radius_arcsec: float | None = None,
     reference: ReferenceBandContext | None = None,
     neighbor_provider: Callable[[int], np.ndarray] | None = None,
+    target_epochs: list[float | None] | None = None,
+    proper_motions: ProperMotions | None = None,
+    epoch_candidates: list[np.ndarray | None] | None = None,
 ) -> list[dict]:
-    """Evaluate configured targets while leaving one-target logic independently testable."""
+    """Evaluate configured targets while leaving one-target logic independently testable.
+
+    ``target_epochs`` and ``epoch_candidates`` are aligned with ``targets_internal``;
+    a target with an epoch is evaluated on its precomputed candidate list.
+    """
     total_targets = len(targets_internal)
     if (total_targets == 0):
         progress_bar(100, "[processing targets]", complete=True)
@@ -1673,6 +1842,12 @@ def loop_over_targets(
 
     results: list[dict] = []
     for processed_count, internal_target in enumerate(targets_internal, start=1):
+        epoch = target_epochs[processed_count - 1] if (target_epochs and proper_motions is not None) else None
+        candidates = epoch_candidates[processed_count - 1] if epoch_candidates else None
+        target_provider = (
+            neighbor_provider if (candidates is None)
+            else (lambda _target, rows=candidates: rows)
+        )
         result = process_target(
             int(internal_target),
             offsets,
@@ -1689,9 +1864,13 @@ def loop_over_targets(
             magnitude_arrays,
             influence_radius_arcsec,
             reference,
-            neighbor_provider,
+            target_provider,
+            epoch,
+            proper_motions,
         )
         if (result is not None):
+            if (proper_motions is not None):
+                result.update(target_astrometry_fields(proper_motions, int(internal_target) - 1, epoch))
             results.append(result)
 
         progress_bar(
@@ -1701,6 +1880,24 @@ def loop_over_targets(
         )
 
     return results
+
+
+ASTROMETRY_RESULT_FIELDS = ("observation_epoch", "ref_epoch", "pmra", "pmdec")
+
+
+def target_astrometry_fields(proper_motions: ProperMotions, target_index: int, epoch: float | None) -> dict[str, Any]:
+    """Describe where a target's reported position comes from in a proper-motion run."""
+
+    def value(array: np.ndarray) -> float | None:
+        number = float(array[target_index])
+        return number if np.isfinite(number) else None
+
+    return {
+        "observation_epoch": epoch,
+        "ref_epoch": value(proper_motions.ref_epoch),
+        "pmra": value(proper_motions.pmra),
+        "pmdec": value(proper_motions.pmdec),
+    }
 
 
 def merge_unresolved_target_results(
@@ -1753,6 +1950,7 @@ def save_query_metadata(
     config_path: str | Path | None,
     processed_targets: int,
     conversion_metadata: dict[str, Any] | None = None,
+    proper_motion_metadata: dict[str, Any] | None = None,
 ) -> str:
     """Save a non-breaking sidecar with the settings needed to reproduce a query."""
     selected_config_path = None if (config_path is None) else str(Path(config_path).resolve())
@@ -1780,9 +1978,12 @@ def save_query_metadata(
                 "full SED integration or synthetic photometry beyond an optional colour-to-band ",
                 "conversion (blackbody through the band filter, or a published Gaia empirical relation)",
                 "scattered-light or diffraction features not represented by the selected radial model",
+                "annual parallax, radial-velocity perspective acceleration, and proper-motion uncertainties "
+                "when positions are moved to an observation epoch",
             ],
         },
         "photometric_conversion": conversion_metadata,
+        "proper_motion": proper_motion_metadata,
     }
     atomic_write_json(metadata_path, payload)
     return str(metadata_path)
@@ -1874,6 +2075,7 @@ def main(config_path: str | Path | None = None) -> int:
         config_query.targets,
         config_query.target_source_id_column,
         return_target_requests=True,
+        target_epoch_column=config_query.target_epoch_column,
     )
     if (not targets_internal and not config_query.include_missing_targets):
         invalid_targets = [request.source_id for request in target_requests if request.status == "invalid_target_id"]
@@ -1889,6 +2091,50 @@ def main(config_path: str | Path | None = None) -> int:
             + "\n".join(details)
             + "\n\nMake sure Targets CSV/source_id values come from the same catalog used to build the index."
         )
+
+    # ---------------- PROPER MOTIONS ----------------
+    proper_motions = (
+        load_proper_motions(paths.root, runtime_plan.manifest.astrometry)
+        if config_query.uses_proper_motions else None
+    )
+    target_epochs: list[float | None] | None = None
+    epoch_candidates: list[np.ndarray | None] | None = None
+    proper_motion_metadata: dict[str, Any] | None = None
+    if (proper_motions is not None):
+        target_epochs = [
+            request.observation_epoch if (request.observation_epoch is not None) else config_query.observation_epoch
+            for request in target_requests
+            if request.internal_id is not None
+        ]
+        targets_with_epoch = sum(epoch is not None for epoch in target_epochs)
+        logger.info(
+            "Moving %d of %d target(s) and their neighbours to the observation epoch with proper motions.",
+            targets_with_epoch,
+            len(target_epochs),
+        )
+        with ActivityBar("[finding sources that move into the targets' radius]"):
+            epoch_candidates = epoch_neighbour_candidates(
+                targets_internal,
+                target_epochs,
+                offsets,
+                neighbors_mm,
+                ra,
+                dec,
+                proper_motions,
+                runtime_plan.manifest.max_radius_arcsec,
+                config_query.effective_influence_radius_arcsec,
+            )
+        proper_motion_metadata = {
+            "applied": targets_with_epoch > 0,
+            "targets_with_observation_epoch": targets_with_epoch,
+            "observation_epoch_default": config_query.observation_epoch,
+            "target_epoch_column": config_query.target_epoch_column,
+            "search_margin_arcsec": PROPER_MOTION_SEARCH_MARGIN_ARCSEC,
+            "model": (
+                "linear space motion with zero radial velocity from each source's ref_epoch; "
+                "reported ra/dec and separations are at the observation epoch"
+            ),
+        }
 
     requested_bands = resolve_requested_bands(config_query.contamination_bands, runtime_plan.manifest)
     bands_to_load = list(requested_bands)
@@ -1963,6 +2209,11 @@ def main(config_path: str | Path | None = None) -> int:
             if (recomputing or not targets_internal)
             else rows_used_by_targets(targets_internal, offsets, neighbors_mm, int(ra.size))
         )
+        if (rows_in_play is not None and epoch_candidates is not None):
+            # Sources that move into a radius are not stored as that target's neighbours.
+            for rows in epoch_candidates:
+                if (rows is not None):
+                    rows_in_play[rows - 1] = True
         if (rows_in_play is None):
             result = converter.convert(conversion_inputs)
         else:
@@ -2043,9 +2294,16 @@ def main(config_path: str | Path | None = None) -> int:
         influence_radius_arcsec=config_query.effective_influence_radius_arcsec,
         reference=reference,
         neighbor_provider=neighbor_provider,
+        target_epochs=target_epochs,
+        proper_motions=proper_motions,
+        epoch_candidates=epoch_candidates,
     )
     if (config_query.include_missing_targets):
         results = merge_unresolved_target_results(results, target_requests)
+        if (proper_motions is not None):
+            for row in results:
+                for key in ASTROMETRY_RESULT_FIELDS:
+                    row.setdefault(key, None)
 
     # ---------------- SAVE RESULTS -----------------
     with ActivityBar("[saving JSON results]"):
@@ -2057,6 +2315,7 @@ def main(config_path: str | Path | None = None) -> int:
             config_path,
             len(results),
             conversion_metadata,
+            proper_motion_metadata,
         )
 
     evaluated_results = [r for r in results if (r.get("status", "found") == "found")]

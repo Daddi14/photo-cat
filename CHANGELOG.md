@@ -10,6 +10,35 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- Proper motions. `build_neighbors_index.io.astrometry_columns` maps `pmra`,
+  `pmdec` (mas/yr) and `ref_epoch`, either a column with each row's epoch, for
+  catalogues merged from releases with different epochs, or one Julian year for
+  the whole catalogue (2016.0 for Gaia DR3). The index stores `pmra.npy`,
+  `pmdec.npy` and `ref_epoch.npy` and an `astrometry` manifest block. Rows
+  without a proper motion keep their catalogue position.
+- Observation epoch. `query_contamination_from_index.settings.observation_epoch`
+  and an optional per-target `io.target_epoch_column` in the Targets CSV move
+  each target and its neighbours to the observation epoch before separations are
+  measured. Sources moving in from beyond the index build radius are found
+  without rebuilding the index, by adding the few sources fast enough to cross
+  the remaining margin. CLI: `--astrometry-columns`, `--observation-epoch`,
+  `--target-epoch-column`.
+- Result rows of a query with an epoch carry `observation_epoch`, `ref_epoch`,
+  `pmra` and `pmdec`; the metadata sidecar has a `proper_motion` block.
+- GUI: a **Proper motions** box, an observation-epoch field and a targets epoch
+  column field. Every column-mapping box has an **Insert all keys as examples**
+  button that lists every accepted key as commented lines; lines starting with
+  `#` are ignored, and a key declared twice is reported.
+
+### Changed
+
+- In a query with an observation epoch, the target and contaminant `ra`/`dec`
+  and `sep_arcsec` are given at that epoch instead of at the catalogue epoch.
+  Queries without an epoch, and indexes built without proper motions, give the
+  same results and build signature as before.
+
 ## [4.0.2] - 2026-10-27
 
 ### Security

@@ -82,6 +82,48 @@ Le colonne opzionali GSP-Spec (`teff_gspspec`, `logg_gspspec`, `mh_gspspec`),
 GSP-Phot best library (`teff_gspphot`, `logg_gspphot`, `mh_gspphot`) e FLAME
 (`mass_flame`, `radius_flame`) usano la stessa sintassi chiave-colonna.
 
+### Moti propri
+
+I moti propri sono opzionali. Senza di essi ogni posizione resta fissa, esattamente
+come nelle versioni precedenti. Con essi una query può spostare i target e i loro
+vicini dall'epoca del catalogo all'epoca dell'osservazione:
+
+```yaml
+build_neighbors_index:
+  io:
+    astrometry_columns:
+      pmra: pmra            # mas/anno, include cos(dec) come in Gaia
+      pmdec: pmdec          # mas/anno
+      ref_epoch: ref_epoch  # una colonna, oppure un solo anno giuliano come 2016.0
+```
+
+Le tre chiavi vanno indicate insieme. `ref_epoch` indica una colonna con l'epoca di
+ogni riga, necessaria per un catalogo che unisce più release (per esempio Gaia DR3
+a 2016.0 accanto a una tabella di stelle brillanti a 2000.0), oppure un solo anno
+giuliano decimale per tutto il catalogo: `2016.0` per Gaia DR3, `2015.5` per
+Gaia DR2. Le righe senza moto proprio o epoca, come le soluzioni Gaia a due
+parametri, restano nella posizione del catalogo a ogni epoca. Un moto proprio
+totale oltre 20000 mas/anno, o un'epoca fuori da 1800-2300 (un MJD o JD inserito
+per errore), interrompe la build indicando le righe responsabili.
+
+L'indice dei vicini viene comunque costruito sulle posizioni del catalogo, quindi
+un solo indice serve per qualunque epoca di osservazione.
+
+### Tutte le chiavi di colonna dichiarabili
+
+I riquadri della GUI in **File e colonne** e le mappe YAML qui sopra accettano una
+riga `chiave=colonna_catalogo` per voce. Il pulsante **Inserisci tutte le chiavi
+come esempi** sotto ogni riquadro aggiunge tutte le chiavi accettate come righe
+commentate, già compilate con il nome della colonna dell'archivio Gaia; togli il `#`
+davanti alle righe presenti nel tuo catalogo e correggi i nomi delle colonne. Le
+righe che iniziano con `#` sono ignorate.
+
+| Riquadro / mappa YAML | Chiavi |
+|---|---|
+| Bande di magnitudine / `magnitude_columns` | `gaia_bp`, `gaia_rp` (servono alle conversioni di banda) e qualsiasi nome di banda di output letto direttamente da una colonna, per esempio `tess`, `2mass_j`, `2mass_h`, `2mass_ks` |
+| Parametri stellari / `stellar_parameter_columns` | `teff_gspphot_phoenix`, `logg_gspphot_phoenix`, `mh_gspphot_phoenix`; `teff_gspspec`, `logg_gspspec`, `mh_gspspec`; `teff_gspspec_ann`, `logg_gspspec_ann`, `mh_gspspec_ann`; `teff_gspphot`, `logg_gspphot`, `mh_gspphot`; `mass_flame`, `radius_flame`; `azero_gspphot_phoenix`; `libname_best_gspphot`, `logposterior_gspphot_phoenix`, `mcmcaccept_gspphot_phoenix`; i limiti `_lower`/`_upper` dei tre parametri PHOENIX |
+| Moti propri / `astrometry_columns` | `pmra`, `pmdec`, `ref_epoch` (nome di colonna oppure un solo anno giuliano) |
+
 ## Fase di query
 
 La fase di query legge un indice esistente e processa i target selezionati.
@@ -127,6 +169,39 @@ Oltre ai pesi, `gaussian_psf` riporta anche metriche integrate sull'apertura
 
 Resta un'approssimazione a livello di catalogo per lo screening, salvo che la
 FWHM provenga da una calibrazione PSF specifica dello strumento.
+
+### Epoca di osservazione
+
+Con un indice costruito con `astrometry_columns`, imposta l'epoca in cui il campo
+viene osservato, come anno giuliano decimale:
+
+```yaml
+query_contamination_from_index:
+  io:
+    target_epoch_column: obs_epoch   # opzionale: un'epoca per target nel CSV dei target
+  settings:
+    observation_epoch: 2029.5        # usata da ogni target senza una propria epoca
+```
+
+Un target con un'epoca, dalla sua cella del CSV o da `observation_epoch`, viene
+valutato spostando a quell'epoca sé stesso e tutti i vicini; coordinate e
+separazioni riportate sono quelle all'epoca di osservazione. Un target senza
+nessuna delle due usa le posizioni del catalogo. Chiedere un'epoca su un indice
+senza moti propri è un errore, non viene ignorato in silenzio.
+
+Le sorgenti che entrano nel raggio d'influenza da oltre il raggio di build
+dell'indice vengono trovate senza ricostruire l'indice: PHOTO-CAT aggiunge ogni
+sorgente che si muove più del margine lasciato tra il raggio di build e il raggio
+d'influenza più il moto del target stesso. Quando quel margine è sotto i 30
+arcosecondi, i target interessati vengono cercati direttamente nel catalogo, che
+carica in memoria gli array completi delle coordinate. Per restare sul percorso a
+bassa memoria, costruisci l'indice con `max_radius_arcsec` almeno pari al raggio
+d'influenza più 30 arcosecondi più il moto massimo dei target (moto proprio per
+gli anni fra le epoche).
+
+Il modello di moto è un moto rettilineo nello spazio con velocità radiale nulla.
+Parallasse annua, accelerazione prospettica e incertezze dei moti propri non sono
+modellate.
 
 ### Conversione fotometrica di banda
 

@@ -33,6 +33,7 @@ class IndexManifest:
     calculate_separations: bool
     magnitude_bands: dict[str, dict[str, str]] | None = None
     stellar_parameters: dict[str, dict[str, str]] | None = None
+    astrometry: dict[str, Any] | None = None
 
 
 def sha256_file(path: str | Path, block_size: int = 1024 * 1024) -> str:
@@ -52,9 +53,10 @@ def build_signature(
     columns: list[str],
     magnitude_columns: dict[str, str] | None = None,
     stellar_parameter_columns: dict[str, str] | None = None,
+    astrometry_columns: dict[str, str] | None = None,
 ) -> str:
     """Hash every input that changes neighbour-index semantics."""
-    payload = {
+    payload: dict[str, Any] = {
         "catalog_sha256": catalog_sha256,
         "max_radius_arcsec": max_radius_arcsec,
         "calculate_separations": calculate_separations,
@@ -63,6 +65,9 @@ def build_signature(
         "stellar_parameter_columns": stellar_parameter_columns or {},
         "format_version": INDEX_FORMAT_VERSION,
     }
+    # Added only when used, so indexes built without proper motions keep their signature.
+    if (astrometry_columns):
+        payload["astrometry_columns"] = astrometry_columns
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -154,6 +159,7 @@ def load_index_manifest(path: str | Path) -> IndexManifest:
             calculate_separations=bool(data["calculate_separations"]),
             magnitude_bands=data.get("magnitude_bands"),
             stellar_parameters=data.get("stellar_parameters"),
+            astrometry=data.get("astrometry"),
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
         raise ValueError(f"Index manifest is malformed: {manifest_path}") from error
@@ -205,6 +211,12 @@ def validate_index_structure(paths: Any, manifest: IndexManifest) -> None:
         if (not isinstance(array_file, str) or array_file.strip() == ""):
             raise ValueError(f"Index manifest stellar parameter {parameter!r} is malformed.")
         _load_vector(paths.root / array_file, np.dtype(np.float64), count, f"{array_file}")
+    if (manifest.astrometry is not None):
+        array_files = manifest.astrometry.get("array_files") if isinstance(manifest.astrometry, dict) else None
+        if (not isinstance(array_files, dict) or set(array_files) != {"pmra", "pmdec", "ref_epoch"}):
+            raise ValueError("Index manifest proper-motion block is malformed.")
+        for array_file in array_files.values():
+            _load_vector(paths.root / str(array_file), np.dtype(np.float64), count, f"{array_file}")
     _load_vector(paths.real_ids_int, np.dtype(np.int64), count, "real_ids_int.npy")
 
     if (int(offsets[0]) != 0 or np.any(offsets[1:] < offsets[:-1])):

@@ -68,6 +68,8 @@ Documented keys inside these sections, relative-path behaviour, and validation r
 
 A successful build writes the documented neighbour-index files inside the configured output directory, requiring a completed `index_manifest.json` and safe non-object NumPy arrays. Unsafe object or pickle arrays are never deserialized.
 
+An index built with `astrometry_columns` also holds `pmra.npy`, `pmdec.npy`, and `ref_epoch.npy`, described by the manifest `astrometry` block. Indexes without it keep their previous build signature and remain valid.
+
 ## Query results
 
 The query stage writes JSON files under `INDEX_DIR/results`.
@@ -108,7 +110,11 @@ Each target result preserves the documented fields for:
   configured lower/upper parameter intervals are additive fields;
 - scalar `*_converted` flux fractions suitable for screening and validation tools;
 - unresolved target rows when explicitly requested, with `status` set to
-  `missing_from_index` or `invalid_target_id`.
+  `missing_from_index` or `invalid_target_id`;
+- in a query with an observation epoch, `observation_epoch`, `ref_epoch`, `pmra`,
+  and `pmdec` on every target row, with coordinates and separations given at the
+  observation epoch. A query without an epoch writes neither these fields nor
+  different values.
 
 Each query also writes a reproducibility sidecar under `INDEX_DIR/results/metadata/`
 with schema version `1`. The sidecar includes the PHOTO-CAT version, query

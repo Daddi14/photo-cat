@@ -25,6 +25,13 @@ library, massa/raggio FLAME e BP/RP abilitano i fallback documentati. A differen
 dei quattro campi obbligatori del catalogo, i valori atmosferici possono mancare
 nelle singole righe.
 
+Per spostare le posizioni a un'epoca di osservazione, includi e mappa i moti
+propri: `pmra` e `pmdec` in mas/anno (`pmra` include cos(dec), come in Gaia) e
+l'epoca di ogni posizione, `ref_epoch`, come anno giuliano decimale. `ref_epoch`
+può essere una colonna, necessaria quando il catalogo unisce release con epoche
+diverse, oppure un solo anno per tutto il file. I moti propri possono mancare
+nelle singole righe; quelle sorgenti restano dove le colloca il catalogo.
+
 ## CSV target
 
 Il CSV target identifica le sorgenti da interrogare usando l’indice dei vicini creato.
@@ -34,6 +41,11 @@ La colonna identificatore target predefinita è:
 - `source_id`
 
 I valori target devono corrispondere agli ID del catalogo.
+
+Una colonna opzionale, indicata con `target_epoch_column`, può dare a ogni target
+la propria epoca di osservazione come anno giuliano decimale (per esempio
+`2029.5`). Le celle vuote usano `observation_epoch`. Lo stesso target può
+comparire su più righe con epoche diverse.
 
 ## Target manuali
 
