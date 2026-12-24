@@ -271,6 +271,34 @@ def test_rows_use_their_own_reference_epoch(tmp_path: Path) -> None:
 
 
 @pytest.mark.regression
+def test_incomplete_proper_motions_keep_the_catalogue_position(tmp_path: Path) -> None:
+    """A row missing pmra, pmdec or ref_epoch stays put, and a target without one still sees moving neighbours."""
+    config_path = _write_config(tmp_path, epoch=2026.0)
+    (tmp_path / "catalog.csv").write_text(
+        "source_id,ra,dec,phot_g_mean_mag,phot_bp_mean_mag,phot_rp_mean_mag,pmra,pmdec,ref_epoch\n"
+        "1,10.0,0.0,10.0,10.3,9.6,,,2016.0\n"
+        f"2,{10.0 + 3.0 * ARCSEC!r},0.0,11.0,11.3,10.6,5000.0,,2016.0\n"
+        f"3,{10.0 - 3.0 * ARCSEC!r},0.0,11.0,11.3,10.6,,5000.0,2016.0\n"
+        f"4,10.0,{4.0 * ARCSEC!r},11.0,11.3,10.6,5000.0,5000.0,\n"
+        f"5,{10.0 + 100.0 * ARCSEC!r},0.0,11.0,11.3,10.6,-10000.0,0.0,2016.0\n",
+        encoding="utf-8",
+    )
+
+    results, metadata = _run(config_path)
+
+    target = results[0]
+    assert (target["observation_epoch"], target["pmra"], target["pmdec"]) == (2026.0, None, None)
+    assert target["ra"] == 10.0 and target["dec"] == 0.0
+    contaminants = _contaminants(target)
+    assert set(contaminants) == {"2", "3", "4", "5"}
+    assert contaminants["2"]["sep_arcsec"] == pytest.approx(3.0, rel=1e-6)
+    assert contaminants["3"]["sep_arcsec"] == pytest.approx(3.0, rel=1e-6)
+    assert contaminants["4"]["sep_arcsec"] == pytest.approx(4.0, rel=1e-6)
+    assert contaminants["5"]["sep_arcsec"] == pytest.approx(0.0, abs=1e-4)
+    assert metadata["index_manifest"]["astrometry"]["sources_without_proper_motion"] == 4
+
+
+@pytest.mark.regression
 def test_proper_motion_columns_without_an_epoch_leave_results_unchanged(tmp_path: Path) -> None:
     """Storing proper motions must not change a query that asks for no observation epoch."""
     with_motion = _run(_write_config(tmp_path, astrometry=True, out_name="with"), "with")[0]

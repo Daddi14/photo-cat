@@ -102,7 +102,10 @@ decimal Julian year for the whole catalogue: `2016.0` for Gaia DR3, `2015.5` for
 Gaia DR2. Rows without a proper motion or epoch, such as Gaia two-parameter
 solutions, keep their catalogue position at every epoch. A total proper motion
 above 20000 mas/yr, or an epoch outside 1800-2300 (an MJD or JD typed by mistake),
-stops the build with the offending rows named.
+stops the build with the offending rows named, and so does text in these columns
+(for example a decimal comma, `12,5`). Epochs may also be written as `J2016.0`. The
+three keys must name three different columns, none of them already mapped to
+another quantity.
 
 The neighbour index is still searched at the catalogue positions, so one index
 serves every observation epoch.

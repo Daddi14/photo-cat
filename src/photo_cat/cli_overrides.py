@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import tempfile
 import uuid
@@ -16,6 +17,8 @@ import yaml
 from .load_config import read_config_file
 from .path_policy import resolve_user_path
 
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "interface": {
@@ -251,6 +254,26 @@ def apply_overrides(config: dict[str, Any], overrides: dict[str, Any]) -> dict[s
             columns["dec"],
             columns["phot_g_mean_mag"],
         ])
+
+    # set_nested_value above created the section for any override given.
+    if ("targets" in overrides and updated["query_contamination_from_index"]["io"].get("TARGETS_INPUT")):
+        logger.warning(
+            "--targets is ignored because TARGETS_INPUT names a targets CSV; "
+            "add --no-targets-input to use the IDs given with --targets."
+        )
+    if ("usecolumns" in overrides):
+        columns = updated["build_neighbors_index"]["io"].get("columns") or {}
+        keys = ("source_id", "ra", "dec", "phot_g_mean_mag")
+        ignored = [
+            str(name) for key, name in zip(keys, overrides["usecolumns"])
+            if (columns.get(key) is not None and columns[key] != name)
+        ]
+        if (ignored):
+            logger.warning(
+                "--usecolumns is ignored for %s because io.columns already names those columns; "
+                "use --catalog-source-id-column, --ra-column, --dec-column, and --mag-column instead.",
+                ", ".join(ignored),
+            )
 
     return updated
 

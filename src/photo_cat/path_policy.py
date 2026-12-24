@@ -4,11 +4,12 @@
 
 from __future__ import annotations
 
+import csv
 import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from .index_manifest import INDEX_MANIFEST_FILENAME
 
@@ -101,6 +102,85 @@ def require_existing_file(path: Path | None, label: str) -> Path | None:
         )
 
     return path
+
+
+def not_utf8_message(path: str | Path, label: str) -> str:
+    """Explain how to fix a CSV file that is not UTF-8 text."""
+    return (
+        f"{label} is not a UTF-8 text CSV file: {path}\n"
+        "Save it again as CSV UTF-8 (comma separated), for example from Excel with "
+        "File > Save As > CSV UTF-8, or export it as CSV from TOPCAT."
+    )
+
+
+def read_csv_header(path: str | Path, label: str) -> list[str]:
+    """Read a CSV header, with a clear error for empty, binary, or non-UTF-8 files."""
+    try:
+        with open(path, "r", encoding="utf-8-sig", newline="") as file:
+            header = next(csv.reader(file), None)
+    except UnicodeDecodeError as error:
+        raise ValueError(not_utf8_message(path, label)) from error
+    except csv.Error as error:
+        raise ValueError(f"{label} is not a text CSV file: {path}\n{error}") from error
+    if (header is None):
+        raise ValueError(f"{label} is empty: {path}")
+    return [str(column).strip() for column in header]
+
+
+def separator_hint(header: list[str]) -> str:
+    """Point at a semicolon or tab separated file, which reads as one long column name."""
+    if (len(header) == 1 and (";" in header[0] or "\t" in header[0])):
+        separator = "semicolons" if (";" in header[0]) else "tabs"
+        return (
+            f"\n\nThe header looks separated by {separator}, but PHOTO-CAT reads comma-separated "
+            "CSV files. Save the file again as CSV with commas, and dots as decimal separators."
+        )
+    return ""
+
+
+def check_csv_rows(path: str | Path, label: str, field_count: int, max_examples: int = 5) -> None:
+    """Reject rows with more or fewer fields than the header.
+
+    pandas silently drops extra fields when it reads selected columns, so a value
+    written with a decimal comma (12,5) would shift the rest of its row into the
+    wrong columns. pyarrow tokenizes every row without converting any value.
+    """
+    import pyarrow as pa
+    from pyarrow import csv as pa_csv
+
+    examples: list[str] = []
+    bad_rows = 0
+
+    def remember(row: Any) -> str:
+        nonlocal bad_rows
+        bad_rows += 1
+        if (len(examples) < max_examples):
+            where = "" if (row.number is None) else f"line {row.number + 1}: "
+            examples.append(f"- {where}{row.actual_columns} fields: {str(row.text)[:120]}")
+        return "skip"
+
+    names = [f"c{index}" for index in range(field_count)]
+    try:
+        reader = pa_csv.open_csv(
+            str(path),
+            read_options=pa_csv.ReadOptions(column_names=names, skip_rows=1),
+            parse_options=pa_csv.ParseOptions(invalid_row_handler=remember, newlines_in_values=True),
+            convert_options=pa_csv.ConvertOptions(include_columns=names[:1], column_types={names[0]: pa.binary()}),
+        )
+        for _batch in reader:
+            pass
+    except pa.ArrowInvalid as error:
+        if ("empty" in str(error).lower()):
+            return
+        raise ValueError(f"{label} could not be parsed as CSV: {path}\n{error}") from error
+    if (bad_rows):
+        raise ValueError(
+            f"{label} has {bad_rows} row(s) whose number of fields differs from the header "
+            f"({field_count} columns), so their values would land in the wrong columns. This "
+            "usually comes from a decimal comma (12,5) or a comma inside an unquoted value: use a "
+            "dot as the decimal separator and put quotes around text that contains commas.\n"
+            f"File: {path}\n" + "\n".join(examples)
+        )
 
 
 def validate_directory_target(path: Path, label: str) -> Path:

@@ -10,6 +10,54 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- Epochs can be written as `J2016.0` in `ref_epoch`, `observation_epoch`, and the
+  targets epoch column.
+- Every catalogue and targets CSV is checked for rows with more or fewer fields
+  than the header before it is read.
+- Warnings for settings `config.yaml` does not use (usually typos), unsupported
+  languages, unusable values in optional catalogue columns, sources that cannot be
+  converted to the output band for lack of a magnitude, and command-line options
+  that another setting overrides (`--targets` while `TARGETS_INPUT` is set,
+  `--usecolumns` while `io.columns` names the columns).
+
+### Changed
+
+- Text in `pmra`, `pmdec`, or `ref_epoch` (for example `abc` or `12,5`) now stops
+  the build with the offending rows named; it used to leave those stars at their
+  catalogue position without a word. The three proper-motion keys must name three
+  different columns, none of them mapped to another quantity, and a lone `pmra` or
+  `pmdec` in the wrong units is caught as well.
+- Magnitudes outside -5 to 35 are treated as placeholders: the row is dropped when
+  it is Gaia G, and the value counts as missing in other bands, each with a warning.
+  Results change only for catalogues that contain such values.
+
+### Fixed
+
+- A value with an unquoted decimal comma (`12,5`) in a catalogue or targets CSV row
+  shifted the rest of that row into the wrong columns without any message. Rows with
+  more or fewer fields than the header now stop the run and are shown.
+- A targets CSV with one empty ID cell turned every ID into a float (`2` became
+  `2.0`), so no target was found. Target IDs are now read as text.
+- A magnitude placeholder such as `-9999` crashed the query with an overflow, and
+  `-30` silently dominated the contamination. Magnitudes outside -5 to 35 now drop
+  the row (Gaia G) or count as missing (other bands), with a warning.
+- Text or infinities in extra magnitude bands and stellar parameters were treated
+  as missing without a word; they now log a warning naming the rows. Sources that
+  cannot be converted to the output band for lack of a magnitude are also counted
+  in a warning.
+- Non-UTF-8, binary, and semicolon- or tab-separated CSV files now give a clear
+  message instead of a decoding error or a bare column mismatch.
+- `config.yaml`: `true` is no longer read as the number 1, lists or mappings are no
+  longer accepted as file or column names, `delta_mag` is limited to ±100, and
+  unknown settings (usually typos) and unsupported languages are reported.
+- The configurator no longer fails to open when `config.yaml` holds a list, a
+  number, or text where a section belongs: it warns and shows defaults for that
+  section.
+- The run metadata listed one limit of the photometric model as two broken entries
+  (`...an optional colour-to-band` and `conversion (blackbody...)`).
+
 ## [5.0.0] - 2026-12-24
 
 ### Added

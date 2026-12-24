@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -293,6 +294,17 @@ ITALIAN: dict[str, str] = {
 
     # Dialogs and status output.
     "Config error": "Errore di configurazione",
+    "Config warning": "Avviso di configurazione",
+    "must be a number": "deve essere un numero",
+    "config.yaml must contain settings written as key: value lines, not a list or a single value.":
+        "config.yaml deve contenere impostazioni scritte come righe chiave: valore, non una lista o un valore singolo.",
+    "The GUI will load default values; saving will overwrite config.yaml.":
+        "La GUI caricherà i valori predefiniti; salvando, config.yaml verrà sovrascritto.",
+    "These config.yaml sections must contain key: value lines; their default values are shown instead, and saving will replace them:":
+        "Queste sezioni di config.yaml devono contenere righe chiave: valore; al loro posto sono mostrati i valori predefiniti, e salvando verranno sostituite:",
+    "config.yaml has a value the GUI cannot show:": "config.yaml contiene un valore che la GUI non può mostrare:",
+    "The GUI loaded default values instead; saving will overwrite config.yaml.":
+        "La GUI ha caricato i valori predefiniti; salvando, config.yaml verrà sovrascritto.",
     "Invalid configuration": "Configurazione non valida",
     "Invalid values": "Valori non validi",
     "Missing value": "Valore mancante",
@@ -1149,6 +1161,8 @@ def language_from_config(config_path: str | Path | None) -> str | None:
 def initialize_language(config_path: str | Path | None = None, explicit: str | None = None) -> str:
     """Select explicit, environment, config, then English language precedence."""
     selected = explicit or os.environ.get(LANGUAGE_ENVIRONMENT) or language_from_config(config_path) or "en"
+    if (not str(selected).strip().lower().startswith(("en", "it"))):
+        logging.getLogger(__name__).warning("Language %r is not supported; using English. Use en or it.", selected)
     return set_language(selected)
 
 

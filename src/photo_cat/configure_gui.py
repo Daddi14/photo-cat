@@ -11,6 +11,7 @@ form. It uses tkinter from the Python standard library. Runtime dependencies are
 installed from pyproject.toml into the local .venv.
 """
 
+import copy
 import csv
 import os
 import re
@@ -36,7 +37,7 @@ from .i18n import (
     tr,
 )
 from .astrometry import constant_epoch
-from .load_config import CONTAMINATION_MODES, GAUSSIAN_FWHM_TO_SIGMA
+from .load_config import CONTAMINATION_MODES, GAUSSIAN_FWHM_TO_SIGMA, parse_optional_epoch
 from .photometry.catalogs import CATALOGS
 from .photometry.conversion import METHOD_AUTO, METHOD_GAIA_EMPIRICAL, SUPPORTED_CONVERSION_METHODS
 from .photometry.library import available_output_bands, library_filter_path, user_filters_root
@@ -610,7 +611,16 @@ class ConfigGui(tk.Tk):
         self._tool_progress: dict[int, dict] = {}
 
         self.create_widgets()
-        self.load_values_into_fields()
+        try:
+            self.load_values_into_fields()
+        except Exception as exc:
+            messagebox.showerror(
+                "Config error",
+                f"config.yaml has a value the GUI cannot show:\n\n{exc}\n\n"
+                "The GUI loaded default values instead; saving will overwrite config.yaml."
+            )
+            self.config_data = copy.deepcopy(DEFAULT_CONFIG)
+            self.load_values_into_fields()
         self.install_catalog_path_auto_update()
         self.set_advanced_widgets_state()
         self.update_model_field_state()
@@ -624,7 +634,7 @@ class ConfigGui(tk.Tk):
     # ------------------------------------------------------------------
     def load_config(self) -> dict:
         if (not CONFIG_PATH.is_file()):
-            return DEFAULT_CONFIG.copy()
+            return copy.deepcopy(DEFAULT_CONFIG)
 
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -634,16 +644,37 @@ class ConfigGui(tk.Tk):
                 "Config error",
                 f"Could not read config.yaml.\n\n{exc}\n\nThe GUI will load default values."
             )
-            return DEFAULT_CONFIG.copy()
+            return copy.deepcopy(DEFAULT_CONFIG)
 
-        return self.merge_defaults(DEFAULT_CONFIG, loaded_config)
+        if (not isinstance(loaded_config, dict)):
+            messagebox.showerror(
+                "Config error",
+                "config.yaml must contain settings written as key: value lines, not a list or a single value.\n\n"
+                "The GUI will load default values; saving will overwrite config.yaml."
+            )
+            return copy.deepcopy(DEFAULT_CONFIG)
 
-    def merge_defaults(self, defaults: dict, loaded: dict) -> dict:
-        result = defaults.copy()
+        ignored: list[str] = []
+        merged = self.merge_defaults(DEFAULT_CONFIG, loaded_config, ignored=ignored)
+        if (ignored):
+            messagebox.showwarning(
+                "Config warning",
+                "These config.yaml sections must contain key: value lines; their default values are "
+                "shown instead, and saving will replace them:\n\n" + "\n".join(f"- {path}" for path in ignored)
+            )
+        return merged
+
+    def merge_defaults(self, defaults: dict, loaded: dict, path: str = "", ignored: list[str] | None = None) -> dict:
+        result = copy.deepcopy(defaults)
 
         for key, value in loaded.items():
-            if (isinstance(value, dict) and isinstance(result.get(key), dict)):
-                result[key] = self.merge_defaults(result[key], value)
+            dotted = f"{path}.{key}" if path else str(key)
+            if (isinstance(result.get(key), dict)):
+                # A section must stay a mapping: a stray value there would break every field below it.
+                if (isinstance(value, dict)):
+                    result[key] = self.merge_defaults(result[key], value, dotted, ignored)
+                elif (value is not None and ignored is not None):
+                    ignored.append(dotted)
             else:
                 result[key] = value
 
@@ -1663,8 +1694,14 @@ class ConfigGui(tk.Tk):
         query_settings = self.config_data["query_contamination_from_index"]["settings"]
         execution = self.config_data["execution"]
         build_columns = self.get_catalog_columns_from_io(build_io)
-        model = query_settings.get("contamination_model") or {}
-        conversion = query_settings.get("photometric_conversion") or {}
+
+        def mapping(value: object) -> dict:
+            return value if isinstance(value, dict) else {}
+
+        model = mapping(query_settings.get("contamination_model"))
+        conversion = mapping(query_settings.get("photometric_conversion"))
+        bands = query_settings.get("contamination_bands") or ["gaia_g"]
+        targets = query_io.get("targets") or []
 
         self.input_catalog_var.set(str(build_io.get("input_catalog", "")))
         self.catalog_source_id_column_var.set(str(build_columns.get("source_id", "source_id")))
@@ -1689,7 +1726,7 @@ class ConfigGui(tk.Tk):
         self.phoenix_apply_extinction_var.set(bool(conversion.get("apply_extinction", False)))
         self.phoenix_extinction_rv_var.set(str(conversion.get("extinction_rv", 3.1)))
         self.delta_mag_var.set(str(query_settings.get("delta_mag", 5)))
-        self.contamination_bands_var.set(", ".join(query_settings.get("contamination_bands") or ["gaia_g"]))
+        self.contamination_bands_var.set(", ".join(str(band) for band in bands) if isinstance(bands, list) else str(bands))
         self.contamination_mode_var.set(str(model.get("mode") or "top_hat"))
         self.gaussian_fwhm_var.set("" if (model.get("gaussian_fwhm_arcsec") is None) else str(model.get("gaussian_fwhm_arcsec")))
         self.influence_sigma_var.set("" if (model.get("influence_sigma") is None) else str(model.get("influence_sigma")))
@@ -1702,16 +1739,16 @@ class ConfigGui(tk.Tk):
         self.run_query_var.set(bool(execution.get("run_query", True)))
         self.replace_running_pipeline_var.set(bool(execution.get("replace_running_pipeline", True)))
         self.advanced_settings_var.set(False)
-        self.set_manual_targets_text(query_io.get("targets", []) or [])
-        self.set_magnitude_columns_text(build_io.get("magnitude_columns", {}) or {}, build_columns.get("phot_g_mean_mag", "phot_g_mean_mag"))
-        self.set_stellar_parameter_columns_text(build_io.get("stellar_parameter_columns", {}) or {})
-        self.set_mapping_text(self.astrometry_columns_text, build_io.get("astrometry_columns", {}) or {})
+        self.set_manual_targets_text(targets if isinstance(targets, list) else [targets])
+        self.set_magnitude_columns_text(mapping(build_io.get("magnitude_columns")), build_columns.get("phot_g_mean_mag", "phot_g_mean_mag"))
+        self.set_stellar_parameter_columns_text(mapping(build_io.get("stellar_parameter_columns")))
+        self.set_mapping_text(self.astrometry_columns_text, mapping(build_io.get("astrometry_columns")))
         self.set_advanced_widgets_state()
         self.update_model_field_state()
 
     def get_catalog_columns_from_io(self, build_io: dict) -> dict:
-        columns = build_io.get("columns", {}) or {}
-        usecolumns = build_io.get("usecolumns", []) or []
+        columns = build_io.get("columns") if isinstance(build_io.get("columns"), dict) else {}
+        usecolumns = build_io.get("usecolumns") if isinstance(build_io.get("usecolumns"), list) else []
 
         return {
             "source_id": str(columns.get("source_id") or (usecolumns[0] if len(usecolumns) > 0 else "source_id")),
@@ -2666,6 +2703,11 @@ class ConfigGui(tk.Tk):
             phoenix_grid_path = self.phoenix_grid_path_var.get().strip() or None
             if phoenix_grid_path is not None:
                 phoenix_grid_path = self.make_project_relative_path(phoenix_grid_path)
+            extinction_rv_text = self.phoenix_extinction_rv_var.get().strip() or "3.1"
+            try:
+                extinction_rv = float(extinction_rv_text)
+            except ValueError as error:
+                raise ValueError(f"{tr('Extinction R_V')}: {tr('must be a number')} ({extinction_rv_text!r}).") from error
             photometric_conversion = {
                 "output_band": output_band,
                 "conversion_method": self.conversion_method_var.get().strip() or "blackbody",
@@ -2673,7 +2715,7 @@ class ConfigGui(tk.Tk):
                 "catalog": self.conversion_catalog_var.get().strip() or "gaia_dr3",
                 "phoenix_grid_path": phoenix_grid_path,
                 "apply_extinction": bool(self.phoenix_apply_extinction_var.get()),
-                "extinction_rv": float(self.phoenix_extinction_rv_var.get().strip() or "3.1"),
+                "extinction_rv": extinction_rv,
             }
 
         return {
@@ -2718,7 +2760,7 @@ class ConfigGui(tk.Tk):
                 },
                 "settings": {
                     "field_of_view_arcsec": float(self.field_of_view_var.get().strip()),
-                    "observation_epoch": float(observation_epoch_text) if (observation_epoch_text != "") else None,
+                    "observation_epoch": parse_optional_epoch(observation_epoch_text, tr("Observation epoch, Julian year (optional)")),
                     "delta_mag": float(self.delta_mag_var.get().strip()),
                     "include_missing_targets": bool(self.include_missing_targets_var.get()),
                     "contamination_bands": contamination_bands,
@@ -3627,7 +3669,7 @@ class ConfigGui(tk.Tk):
     # Misc actions
     # ------------------------------------------------------------------
     def load_example_config(self) -> None:
-        self.config_data = DEFAULT_CONFIG.copy()
+        self.config_data = copy.deepcopy(DEFAULT_CONFIG)
         self.load_values_into_fields()
 
     def show_help(self) -> None:
