@@ -10,6 +10,28 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- A step-by-step guide (`docs/Step-by-step-guide.md`, Italian `_IT`) that runs a
+  small Gaia DR3 field around M67. Every step shows the graphical interface in
+  light and dark mode, followed by the equivalent command line, and ends with the
+  M67 sky map and contamination plots.
+
+### Changed
+
+- README and README_IT redesigned and shortened: the all-sky contamination map of
+  the paper, quick start with the launchers or pip, the input columns and file
+  format, the model scope, a documentation table, and the paper citation and
+  acknowledgement first, with the Zenodo archive as an optional addition. Images use
+  absolute URLs so they also show on PyPI, and the interface screenshot follows the
+  GitHub light or dark theme.
+
+### Fixed
+
+- The quick sky map (`photo-cat plot --kind sky-map`, PNG or PDF) drew every target
+  as a 2-point dot, sized for all-sky samples, so a single field of a few dozen
+  targets was barely visible. The markers now grow when there are fewer targets.
+
 ## [5.1.0] - 2026-12-24
 
 ### Added
