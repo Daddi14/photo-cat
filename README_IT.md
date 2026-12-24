@@ -89,7 +89,7 @@ I nomi delle colonne devono coincidere esattamente con l'intestazione del CSV; s
 
 ## Ambito del modello
 
-Il modello attuale di PHOTO-CAT 5.1.0 stima la contaminazione dalle **magnitudini di catalogo** dentro un'**apertura circolare**.
+Il modello attuale di PHOTO-CAT 5.1.1 stima la contaminazione dalle **magnitudini di catalogo** dentro un'**apertura circolare**.
 
 - **Incluso:** i vicini che superano il taglio sul contrasto di magnitudine; la pesatura opzionale con PSF gaussiana, che conta anche il flusso portato dentro da sorgenti centrate fuori dall'apertura; la conversione opzionale in un'altra banda; i moti propri opzionali fino all'epoca di osservazione.
 - **Non incluso:** PSF variabili nel campo o asimmetriche, pixel del rivelatore, luce diffusa e parallasse.
