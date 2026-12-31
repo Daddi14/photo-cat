@@ -10,6 +10,27 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+## [5.1.2] - 2026-12-31
+
+### Security
+
+- Require pyarrow 26.0.1 or later on Python 3.11+. Earlier pyarrow packages bundle
+  a Brotli decoder with an out-of-bounds write (CVE-2026-111497, critical).
+  PHOTO-CAT never decompresses Brotli data, so its own commands do not reach the
+  vulnerable code. Python 3.10 stays supported and keeps pyarrow 25.0.1, because
+  pyarrow 26 requires Python 3.11.
+
+### Changed
+
+- The minimum Dask version is now 2025.1, the first whose `dataframe` extra
+  installs pyarrow.
+
+### Fixed
+
+- The launchers could not install the dependencies on Python 3.10: the installer
+  ignored the Python version limits in `pyproject.toml` and asked for Pillow 13,
+  which has no Python 3.10 release.
+
 ## [5.1.1] - 2026-12-24
 
 ### Added
@@ -288,7 +309,8 @@ Releases before 3.0.0 are documented in the
   `bandpass_transformed_band` and the `*_transformed` flux aliases are replaced
   by the conversion fields and the `*_converted` flux fractions.
 
-[Unreleased]: https://github.com/Daddi14/photo-cat/compare/v5.1.1...HEAD
+[Unreleased]: https://github.com/Daddi14/photo-cat/compare/v5.1.2...HEAD
+[5.1.2]: https://github.com/Daddi14/photo-cat/compare/v5.1.1...v5.1.2
 [5.1.1]: https://github.com/Daddi14/photo-cat/compare/v5.1.0...v5.1.1
 [5.1.0]: https://github.com/Daddi14/photo-cat/compare/v5.0.0...v5.1.0
 [5.0.0]: https://github.com/Daddi14/photo-cat/compare/v4.0.2...v5.0.0
