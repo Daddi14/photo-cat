@@ -74,3 +74,17 @@ def test_subprocess_progress_uses_completed_item_count(
     assert result is True
     assert RecordingActivity.details == ["downloading/installing numpy"]
     assert determinate_calls == [(40, "2/5 [downloading/installing numpy]", False)]
+
+
+@pytest.mark.unit
+def test_python_limits_in_pyproject_become_pip_markers() -> None:
+    """The installer must not ask Python 3.10 for releases that only exist for newer versions."""
+    convert = install.poetry_dependency_to_requirement
+
+    assert convert("Pillow", '{ version = ">=13.0", python = ">=3.11" }') == 'Pillow>=13.0; python_version >= "3.11"'
+    assert convert("x", '{ version = "*", python = ">=3.10,<3.12" }') == (
+        'x; python_version >= "3.10" and python_version < "3.12"'
+    )
+    assert convert("dask", '{ version = ">=2025.1", extras = ["dataframe"] }') == "dask[dataframe]>=2025.1"
+    with pytest.raises(ValueError, match="Unsupported python constraint"):
+        convert("x", '{ version = ">=1", python = "^3.11" }')

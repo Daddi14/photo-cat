@@ -641,9 +641,22 @@ def parse_extras(value: str) -> list[str]:
     return extras
 
 
+def python_constraint_to_marker(constraint: str) -> str:
+    """Turn a Poetry ``python = ">=3.11"`` constraint into a pip environment marker."""
+    clauses = []
+    for clause in constraint.split(","):
+        match = re.fullmatch(r"(>=|<=|==|!=|<|>)\s*(3\.\d+)", clause.strip())
+        if (match is None):
+            raise ValueError(f"Unsupported python constraint in pyproject.toml: {constraint!r}")
+        clauses.append(f'python_version {match[1]} "{match[2]}"')
+
+    return "; " + " and ".join(clauses)
+
+
 def poetry_dependency_to_requirement(name: str, value: str) -> str:
     value = strip_inline_comment(value)
     package_name = name.strip().strip('"').strip("'")
+    marker = ""
 
     if (not package_name):
         return ""
@@ -660,11 +673,13 @@ def poetry_dependency_to_requirement(name: str, value: str) -> str:
         extras = parse_extras(table.get("extras", "[]"))
         if (extras):
             package_name = f"{package_name}[{','.join(extras)}]"
+        if ("python" in table):
+            marker = python_constraint_to_marker(parse_quoted_string(table["python"]))
     else:
         version = parse_quoted_string(value).strip()
 
     if ((not version) or (version == "*")):
-        return package_name
+        return f"{package_name}{marker}"
 
     if (version.startswith("@")):
         return f"{package_name} {version}"
@@ -684,7 +699,7 @@ def poetry_dependency_to_requirement(name: str, value: str) -> str:
             "Use a pip-compatible specifier for the release launcher."
         )
 
-    return f"{package_name}{version}"
+    return f"{package_name}{version}{marker}"
 
 
 def read_project_dependencies() -> list[str]:
