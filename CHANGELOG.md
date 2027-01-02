@@ -10,6 +10,11 @@ Releases before 3.0.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- Reference to the Astrophysics Source Code Library record
+  ([ascl:2612.006](https://ascl.net/2612.006)) in the READMEs and citation metadata.
+
 ## [5.1.2] - 2026-12-31
 
 ### Security

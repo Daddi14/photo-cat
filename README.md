@@ -15,6 +15,7 @@ from a Gaia catalogue to publication-ready figures, on your own computer.
 [![arXiv](https://img.shields.io/badge/arXiv-2611.27677-b31b1b.svg)](https://arxiv.org/abs/2611.27677)
 [![PyPI](https://img.shields.io/pypi/v/photo-cat)](https://pypi.org/project/photo-cat/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22210912.svg)](https://doi.org/10.5281/zenodo.22210912)
+[![ascl:2612.006](https://img.shields.io/badge/ascl-2612.006-blue.svg?colorB=262255)](https://ascl.net/2612.006)
 [![CI](https://github.com/Daddi14/photo-cat/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Daddi14/photo-cat/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10--3.13-blue)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
@@ -166,6 +167,8 @@ Acknowledgement:
 Published in RAS Techniques and Instruments ([doi:10.1093/rasti/rzag101](https://doi.org/10.1093/rasti/rzag101)); preprint available as [arXiv:2611.27677](https://arxiv.org/abs/2611.27677).
 
 Optionally, to record the exact software version you used, also cite its Zenodo archive: [doi:10.5281/zenodo.22210912](https://doi.org/10.5281/zenodo.22210912) leads to the latest version, and each release has its own DOI listed there.
+
+PHOTO-CAT is also registered in the Astrophysics Source Code Library as [ascl:2612.006](https://ascl.net/2612.006).
 
 ## Acknowledgements
 

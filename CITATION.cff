@@ -86,6 +86,10 @@ abstract: >-
   RAS Techniques and Instruments, doi:10.1093/rasti/rzag101. Although developed
   for the Mauve satellite, PHOTO-CAT is mission-agnostic and readily applicable to
   TESS, PLATO, Ariel and other wide-field surveys.
+identifiers:
+  - type: other
+    value: "ascl:2612.006"
+    description: "Astrophysics Source Code Library record"
 preferred-citation:
   type: article
   title: "PHOTO-CAT - Photometric Contamination Analyzer Tool: A High-Performance Framework for Photometric Contamination Assessment"

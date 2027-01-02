@@ -84,6 +84,11 @@
       "identifier": "arXiv:2611.27677",
       "relation": "isDescribedBy",
       "resource_type": "publication-preprint"
+    },
+    {
+      "identifier": "https://ascl.net/2612.006",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
     }
   ]
 }
